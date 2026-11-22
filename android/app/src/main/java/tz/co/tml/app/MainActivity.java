@@ -23,7 +23,7 @@ public class MainActivity extends Activity {
         webView.setWebViewClient(new WebViewClient());
         webView.setWebChromeClient(new WebChromeClient());
 
-        webView.loadUrl("http://10.0.2.2:5000");
+        webView.loadUrl("https://tml-backend-2026.onrender.com");
         setContentView(webView);
     }
 

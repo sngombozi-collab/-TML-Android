@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "TML"
+rootProject.name = "BUJURA stream+"
 include ':app'
