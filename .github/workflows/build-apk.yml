@@ -1,11 +1,16 @@
-name: Build TML Android APK
+name: Build BUJURA stream+ APK
 
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
     paths:
       - 'android/**'
       - '.github/workflows/build-apk.yml'
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -26,18 +31,24 @@ jobs:
 
       - name: Install Android SDK packages
         run: |
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          sdkmanager --install "platform-tools"
+          sdkmanager --install "platforms;android-35"
+          sdkmanager --install "build-tools;35.0.0"
+
+      - name: Accept Android licenses
+        run: yes | sdkmanager --licenses || true
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Build APK
-        run: gradle -p android assembleDebug
+      - name: Build BUJURA APK
+        run: gradle -p android --no-daemon assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: TML-Android-APK
+          name: BUJURA-stream-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
