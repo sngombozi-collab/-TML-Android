@@ -59,7 +59,7 @@ public class MainActivity extends Activity {
             }
         });
 
-        webView.loadUrl("https://tml-backend-2026.onrender.com");
+        webView.loadUrl("https://bujura-stream-test.onrender.com");
         setContentView(webView);
     }
 
