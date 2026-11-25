@@ -33,7 +33,9 @@ jobs:
         shell: bash
         run: |
           set -e
+          set +o pipefail
           yes | sdkmanager --licenses
+          set -o pipefail
           sdkmanager --install \
             "platform-tools" \
             "platforms;android-35" \
