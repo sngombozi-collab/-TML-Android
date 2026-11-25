@@ -34,7 +34,7 @@ jobs:
         run: |
           set -e
           set +o pipefail
-          yes | sdkmanager --licenses
+          sdkmanager --licenses < <(printf "y\ny\ny\ny\ny\ny\ny\ny\ny\n")
           set -o pipefail
           sdkmanager --install \
             "platform-tools" \
