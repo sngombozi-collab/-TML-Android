@@ -51,7 +51,7 @@ public class MainActivity extends Activity {
 
     private SharedPreferences preferences;
 
-    private static final String HOME_URL = "https://www.google.com/";
+    private static final String HOME_URL = "https://bujura-stream-test.onrender.com/";
     private static final String PREFS = "bujura_browser_data";
 
     @Override
