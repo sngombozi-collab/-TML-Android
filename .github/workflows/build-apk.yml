@@ -40,14 +40,38 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build Native APK
-        run: gradle -p android --no-daemon assembleDebug
+      - name: Restore permanent signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.BUJURA_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$KEYSTORE_BASE64"
+          mkdir -p android/app
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/bujura-release.jks
+          test -s android/app/bujura-release.jks
+
+      - name: Build signed release APK
+        env:
+          BUJURA_KEYSTORE_PATH: bujura-release.jks
+          BUJURA_STORE_PASSWORD: ${{ secrets.BUJURA_STORE_PASSWORD }}
+          BUJURA_KEY_ALIAS: bujura
+          BUJURA_KEY_PASSWORD: ${{ secrets.BUJURA_KEY_PASSWORD }}
+        run: |
+          test -n "$BUJURA_STORE_PASSWORD"
+          test -n "$BUJURA_KEY_PASSWORD"
+          gradle -p android --no-daemon assembleRelease
+          cp android/app/build/outputs/apk/release/app-release.apk \
+             android/app/build/outputs/apk/release/app-debug.apk
+
+      - name: Verify APK signature
+        run: |
+          APK=android/app/build/outputs/apk/release/app-debug.apk
+          $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs "$APK"
 
       - name: Upload Native APK
         uses: actions/upload-artifact@v4
         with:
           name: BUJURA-PLUS-2026-Native-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/release/app-debug.apk
           if-no-files-found: error
 
       - name: Publish Direct APK Download
@@ -55,8 +79,8 @@ jobs:
         with:
           tag_name: native-apk-latest
           name: BUJURA PLUS 2026 Latest APK
-          body: Latest BUJURA PLUS 2026 Native Android APK.
-          files: android/app/build/outputs/apk/debug/app-debug.apk
+          body: Latest permanently signed BUJURA PLUS 2026 APK.
+          files: android/app/build/outputs/apk/release/app-debug.apk
           overwrite_files: true
           make_latest: true
           fail_on_unmatched_files: true

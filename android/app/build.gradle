@@ -13,6 +13,21 @@ android {
         versionCode 2
         versionName '1.0.1'
     }
+
+    signingConfigs {
+        release {
+            storeFile file(System.getenv("BUJURA_KEYSTORE_PATH") ?: "bujura-release.jks")
+            storePassword System.getenv("BUJURA_STORE_PASSWORD")
+            keyAlias System.getenv("BUJURA_KEY_ALIAS") ?: "bujura"
+            keyPassword System.getenv("BUJURA_KEY_PASSWORD")
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+        }
+    }
 }
 
 dependencies {
