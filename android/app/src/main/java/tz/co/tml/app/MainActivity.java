@@ -8,6 +8,11 @@ import android.graphics.Typeface;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.CookieManager;
 import android.content.SharedPreferences;
 import org.json.*;
 import java.net.*;
@@ -29,6 +34,8 @@ public class MainActivity extends Activity {
     private String role = "guest";
 
     private LinearLayout root, content, nav;
+    private WebView webView;
+    private String currentPage = "home";
     private final ExecutorService executor =
         Executors.newSingleThreadExecutor();
 
@@ -46,7 +53,7 @@ public class MainActivity extends Activity {
         role = p.getString("role", "guest");
 
         buildHome();
-        loadMovies();
+        loadHome();
     }
 
     private TextView text(String value, int size, int color) {
@@ -97,7 +104,7 @@ public class MainActivity extends Activity {
         nav.setGravity(Gravity.CENTER);
         root.addView(nav);
 
-        addNav("Home", this::loadMovies);
+        addNav("Home", this::loadHome);
         addNav("Movies", this::loadMovies);
         addNav("Series", this::loadSeries);
         addNav("Live TV", this::loadLive);
@@ -213,7 +220,40 @@ public class MainActivity extends Activity {
         });
     }
 
+
+    private void loadHome() {
+        currentPage = "home";
+        heading("BUJURA stream+");
+
+        if (webView == null) {
+            webView = new WebView(this);
+
+            WebSettings settings = webView.getSettings();
+            settings.setJavaScriptEnabled(true);
+            settings.setDomStorageEnabled(true);
+            settings.setMediaPlaybackRequiresUserGesture(false);
+            settings.setLoadWithOverviewMode(true);
+            settings.setUseWideViewPort(true);
+
+            CookieManager.getInstance().setAcceptCookie(true);
+            CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
+
+            webView.setWebViewClient(new WebViewClient());
+            webView.setWebChromeClient(new WebChromeClient());
+
+            webView.loadUrl("https://bujura-stream-test.onrender.com");
+        }
+
+        if (webView.getParent() != null) {
+            ((android.view.ViewGroup) webView.getParent()).removeView(webView);
+        }
+
+        int height = (int) (getResources().getDisplayMetrics().heightPixels * 0.72f);
+        content.addView(webView, new LinearLayout.LayoutParams(-1, height));
+    }
+
     private void loadMovies() {
+        currentPage = "movies";
         heading("Latest Movies");
         message("Loading movies...");
         request("/movies", "GET", null, false, data -> {
@@ -255,6 +295,7 @@ public class MainActivity extends Activity {
     }
 
     private void loadSeries() {
+        currentPage = "series";
         heading("TV Series");
         message("Loading series...");
         request("/series", "GET", null, false, data -> {
@@ -279,6 +320,7 @@ public class MainActivity extends Activity {
     }
 
     private void loadLive() {
+        currentPage = "live";
         heading("Live TV");
         message("Loading channels...");
         request("/live", "GET", null, false, data -> {
@@ -322,6 +364,7 @@ public class MainActivity extends Activity {
     }
 
     private void showAccount() {
+        currentPage = "account";
         heading("My Account");
 
         if (!token.isEmpty()) {
@@ -436,8 +479,23 @@ public class MainActivity extends Activity {
         Toast.makeText(this, value, Toast.LENGTH_LONG).show();
     }
 
+
+    @Override
+    public void onBackPressed() {
+        if (webView != null && webView.canGoBack()) {
+            webView.goBack();
+        } else {
+            super.onBackPressed();
+        }
+    }
+
     @Override
     protected void onDestroy() {
+        if (webView != null) {
+            webView.stopLoading();
+            webView.destroy();
+            webView = null;
+        }
         super.onDestroy();
         executor.shutdown();
     }
