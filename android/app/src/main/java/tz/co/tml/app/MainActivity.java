@@ -1,655 +1,444 @@
 package tz.co.tml.app;
 
 import android.app.Activity;
-import android.app.DownloadManager;
 import android.app.AlertDialog;
-import android.content.Context;
-import android.content.Intent;
-import android.content.SharedPreferences;
 import android.os.Bundle;
-import android.os.Environment;
-import android.os.Handler;
-import android.os.Looper;
-import android.database.Cursor;
-import android.net.Uri;
+import android.graphics.Color;
+import android.graphics.Typeface;
 import android.view.Gravity;
-import android.view.KeyEvent;
 import android.view.View;
-import android.view.ViewGroup;
-import android.view.inputmethod.EditorInfo;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
-import android.webkit.WebChromeClient;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebSettings;
-import android.webkit.CookieManager;
-import android.webkit.DownloadListener;
-import android.webkit.URLUtil;
-import android.widget.Button;
-import android.widget.EditText;
-import android.widget.LinearLayout;
-import android.widget.ProgressBar;
-import android.widget.TextView;
-import android.widget.Toast;
-
-import org.json.JSONArray;
-
-import java.net.URLEncoder;
-import java.util.ArrayList;
-import java.util.Locale;
+import android.widget.*;
+import android.content.SharedPreferences;
+import org.json.*;
+import java.net.*;
+import java.io.*;
+import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
 
-    private WebView webView;
-    private DownloadManager manager;
-    private Handler handler = new Handler(Looper.getMainLooper());
-
-    private EditText addressBar;
-    private ProgressBar pageProgress;
-    private Button backButton;
-    private Button forwardButton;
-
-    private SharedPreferences preferences;
-
-    private static final String HOME_URL = "https://bujura-stream-test.onrender.com/";
-    private static final String PREFS = "bujura_browser_data";
-
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-
-        manager = (DownloadManager)
-                getSystemService(Context.DOWNLOAD_SERVICE);
-
-        preferences = getSharedPreferences(PREFS, MODE_PRIVATE);
-
-        buildBrowser();
-        configureWebView();
-
-        if (savedInstanceState != null) {
-            webView.restoreState(savedInstanceState);
-        }
-
-        if (webView.getUrl() == null) {
-            webView.loadUrl(HOME_URL);
-        }
+    private interface ApiCallback {
+        void onResult(JSONObject result);
     }
 
-    private void buildBrowser() {
+    private static final String API =
+        "https://bujura-stream-test.onrender.com/api";
 
-        LinearLayout root = new LinearLayout(this);
+    private static final String PREF = "bujura_native";
+    private String token = "";
+    private String username = "";
+    private String role = "guest";
+
+    private LinearLayout root, content, nav;
+    private final ExecutorService executor =
+        Executors.newSingleThreadExecutor();
+
+    private final int BLUE = Color.rgb(15, 35, 75);
+    private final int BG = Color.rgb(8, 17, 35);
+    private final int WHITE = Color.WHITE;
+
+    @Override
+    public void onCreate(Bundle state) {
+        super.onCreate(state);
+
+        SharedPreferences p = getSharedPreferences(PREF, MODE_PRIVATE);
+        token = p.getString("token", "");
+        username = p.getString("username", "");
+        role = p.getString("role", "guest");
+
+        buildHome();
+        loadMovies();
+    }
+
+    private TextView text(String value, int size, int color) {
+        TextView t = new TextView(this);
+        t.setText(value);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        t.setPadding(12, 10, 12, 10);
+        return t;
+    }
+
+    private Button button(String value, Runnable action) {
+        Button b = new Button(this);
+        b.setText(value);
+        b.setAllCaps(false);
+        b.setOnClickListener(v -> action.run());
+        return b;
+    }
+
+    private void buildHome() {
+        root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xFFFFFFFF);
+        root.setBackgroundColor(BG);
 
-        TextView title = new TextView(this);
-        title.setText("BUJURA PLUS 2026");
-        title.setTextColor(0xFFFFFFFF);
-        title.setTextSize(19);
-        title.setGravity(Gravity.CENTER_VERTICAL);
-        title.setPadding(16, 12, 12, 12);
-        title.setBackgroundColor(0xFF172554);
-        title.setTypeface(null, 1);
+        TextView header = text("BUJURA PLUS 2026", 23, WHITE);
+        header.setTypeface(null, Typeface.BOLD);
+        header.setGravity(Gravity.CENTER);
+        header.setBackgroundColor(BLUE);
+        root.addView(header);
 
-        root.addView(title, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                54));
+        TextView subtitle = text(
+            "Movies • Series • Live TV", 13, Color.LTGRAY
+        );
+        subtitle.setGravity(Gravity.CENTER);
+        root.addView(subtitle);
 
-        LinearLayout addressRow = new LinearLayout(this);
-        addressRow.setOrientation(LinearLayout.HORIZONTAL);
-        addressRow.setPadding(8, 8, 8, 6);
-        addressRow.setGravity(Gravity.CENTER_VERTICAL);
+        ScrollView scroll = new ScrollView(this);
+        content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(10, 10, 10, 20);
+        scroll.addView(content);
+        root.addView(scroll, new LinearLayout.LayoutParams(
+            -1, 0, 1
+        ));
 
-        addressBar = new EditText(this);
-        addressBar.setSingleLine(true);
-        addressBar.setTextSize(14);
-        addressBar.setHint("Search Google or enter website");
-        addressBar.setInputType(1);
-        addressBar.setImeOptions(EditorInfo.IME_ACTION_GO);
-        addressBar.setSelectAllOnFocus(false);
+        nav = new LinearLayout(this);
+        nav.setBackgroundColor(BLUE);
+        nav.setGravity(Gravity.CENTER);
+        root.addView(nav);
 
-        addressRow.addView(addressBar, new LinearLayout.LayoutParams(
-                0, 48, 1));
-
-        Button goButton = makeButton("GO");
-        addressRow.addView(goButton, new LinearLayout.LayoutParams(
-                58, 48));
-
-        root.addView(addressRow);
-
-        goButton.setOnClickListener(v -> openAddress());
-
-        addressBar.setOnEditorActionListener((v, actionId, event) -> {
-            if (actionId == EditorInfo.IME_ACTION_GO ||
-                    (event != null &&
-                    event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
-                openAddress();
-                return true;
-            }
-            return false;
-        });
-
-        LinearLayout controls = new LinearLayout(this);
-        controls.setOrientation(LinearLayout.HORIZONTAL);
-        controls.setGravity(Gravity.CENTER);
-        controls.setPadding(3, 3, 3, 5);
-
-        backButton = addControl(controls, "‹", () -> {
-            if (webView.canGoBack()) webView.goBack();
-        });
-
-        forwardButton = addControl(controls, "›", () -> {
-            if (webView.canGoForward()) webView.goForward();
-        });
-
-        addControl(controls, "⌂", () -> webView.loadUrl(HOME_URL));
-        addControl(controls, "↻", () -> webView.reload());
-        Button bookmarkButton = addControl(controls, "★", this::addBookmark);
-        bookmarkButton.setOnLongClickListener(v -> {
-            showBookmarks();
-            return true;
-        });
-        addControl(controls, "◷", this::showHistory);
-        addControl(controls, "↓", this::showDownloads);
-
-        root.addView(controls);
-
-        pageProgress = new ProgressBar(
-                this, null,
-                android.R.attr.progressBarStyleHorizontal);
-
-        pageProgress.setMax(100);
-        pageProgress.setProgress(0);
-
-        root.addView(pageProgress, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 4));
-
-        webView = new WebView(this);
-
-        root.addView(webView, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        addNav("Home", this::loadMovies);
+        addNav("Movies", this::loadMovies);
+        addNav("Series", this::loadSeries);
+        addNav("Live TV", this::loadLive);
+        addNav("Account", this::showAccount);
 
         setContentView(root);
     }
 
-    private Button makeButton(String label) {
-        Button button = new Button(this);
-        button.setText(label);
-        button.setTextSize(13);
-        button.setPadding(2, 0, 2, 0);
-        return button;
+    private void addNav(String name, Runnable action) {
+        Button b = new Button(this);
+        b.setText(name);
+        b.setTextSize(10);
+        b.setAllCaps(false);
+        nav.addView(b, new LinearLayout.LayoutParams(0, 55, 1));
+        b.setOnClickListener(v -> action.run());
     }
 
-    private Button addControl(
-            LinearLayout parent,
-            String label,
-            Runnable action) {
-
-        Button button = makeButton(label);
-
-        parent.addView(button, new LinearLayout.LayoutParams(
-                0, 46, 1));
-
-        button.setOnClickListener(v -> action.run());
-        return button;
+    private void heading(String title) {
+        content.removeAllViews();
+        TextView h = text(title, 21, WHITE);
+        h.setTypeface(null, Typeface.BOLD);
+        content.addView(h);
     }
 
-    private void configureWebView() {
-
-        WebSettings settings = webView.getSettings();
-
-        settings.setJavaScriptEnabled(true);
-        settings.setDomStorageEnabled(true);
-        settings.setDatabaseEnabled(true);
-        settings.setMediaPlaybackRequiresUserGesture(false);
-        settings.setSupportZoom(true);
-        settings.setBuiltInZoomControls(true);
-        settings.setDisplayZoomControls(false);
-        settings.setJavaScriptCanOpenWindowsAutomatically(false);
-
-        CookieManager.getInstance().setAcceptCookie(true);
-        CookieManager.getInstance()
-                .setAcceptThirdPartyCookies(webView, true);
-
-        webView.setWebViewClient(new WebViewClient() {
-
-            @Override
-            public boolean shouldOverrideUrlLoading(
-                    WebView view,
-                    WebResourceRequest request) {
-
-                return handleUrl(request.getUrl().toString());
-            }
-
-            @Override
-            public boolean shouldOverrideUrlLoading(
-                    WebView view,
-                    String url) {
-
-                return handleUrl(url);
-            }
-
-            @Override
-            public void onPageStarted(
-                    WebView view,
-                    String url,
-                    android.graphics.Bitmap favicon) {
-
-                addressBar.setText(url);
-                pageProgress.setVisibility(View.VISIBLE);
-                pageProgress.setProgress(0);
-                updateNavigation();
-            }
-
-            @Override
-            public void onPageFinished(WebView view, String url) {
-
-                addressBar.setText(url);
-                saveHistory(url);
-                updateNavigation();
-            }
-        });
-
-        webView.setWebChromeClient(new WebChromeClient() {
-
-            @Override
-            public void onProgressChanged(
-                    WebView view,
-                    int progress) {
-
-                pageProgress.setProgress(progress);
-
-                pageProgress.setVisibility(
-                        progress >= 100 ? View.GONE : View.VISIBLE);
-            }
-
-            @Override
-            public void onReceivedTitle(WebView view, String title) {
-                if (title != null && !title.trim().isEmpty()) {
-                    setTitle("BUJURA PLUS 2026");
-                }
-            }
-        });
-
-        webView.setDownloadListener((url, userAgent,
-                contentDisposition, mimeType, contentLength) -> {
-
-            startDownload(url, userAgent,
-                    contentDisposition, mimeType);
-        });
+    private void message(String value) {
+        content.addView(text(value, 15, Color.LTGRAY));
     }
 
-    private boolean handleUrl(String url) {
+    private void card(String title, String description, Runnable action) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(8, 8, 8, 8);
+        box.setBackgroundColor(Color.rgb(23, 39, 65));
 
-        Uri uri = Uri.parse(url);
-        String scheme = uri.getScheme();
+        TextView name = text(title, 17, WHITE);
+        name.setTypeface(null, Typeface.BOLD);
+        box.addView(name);
 
-        if ("http".equalsIgnoreCase(scheme) ||
-                "https".equalsIgnoreCase(scheme)) {
-            return false;
-        }
+        box.addView(text(description, 13, Color.LTGRAY));
+        Button open = button("Open", action);
+        box.addView(open);
 
-        try {
-            Intent intent = new Intent(Intent.ACTION_VIEW, uri);
-            startActivity(intent);
-        } catch (Exception e) {
-            Toast.makeText(this,
-                    "Link hii haiwezi kufunguliwa.",
-                    Toast.LENGTH_SHORT).show();
-        }
-
-        return true;
+        LinearLayout.LayoutParams lp =
+            new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, 5, 0, 10);
+        content.addView(box, lp);
     }
 
-    private void openAddress() {
+    private void request(String path, String method, JSONObject body,
+                         boolean authenticated,
+                         ApiCallback callback) {
 
-        String input = addressBar.getText().toString().trim();
-
-        if (input.isEmpty()) return;
-
-        String url;
-
-        if (input.matches("(?i)^https?://.*")) {
-            url = input;
-        } else if (input.contains(" ") ||
-                (!input.contains(".") &&
-                !input.equalsIgnoreCase("localhost"))) {
+        executor.execute(() -> {
+            JSONObject result = new JSONObject();
+            HttpURLConnection conn = null;
 
             try {
-                url = "https://www.google.com/search?q=" +
-                        URLEncoder.encode(input, "UTF-8");
+                URL url = new URL(API + path);
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod(method);
+                conn.setConnectTimeout(20000);
+                conn.setReadTimeout(30000);
+                conn.setRequestProperty("Accept", "application/json");
+
+                if (body != null) {
+                    conn.setDoOutput(true);
+                    conn.setRequestProperty(
+                        "Content-Type", "application/json"
+                    );
+                    OutputStream os = conn.getOutputStream();
+                    os.write(body.toString().getBytes("UTF-8"));
+                    os.close();
+                }
+
+                if (authenticated && !token.isEmpty()) {
+                    conn.setRequestProperty(
+                        "Authorization", "Bearer " + token
+                    );
+                }
+
+                int status = conn.getResponseCode();
+                InputStream is = status >= 400
+                    ? conn.getErrorStream() : conn.getInputStream();
+
+                if (is != null) {
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    byte[] buffer = new byte[4096];
+                    int n;
+                    while ((n = is.read(buffer)) != -1) {
+                        out.write(buffer, 0, n);
+                    }
+                    result = new JSONObject(
+                        out.toString("UTF-8")
+                    );
+                    is.close();
+                }
+
+                if (status >= 400) {
+                    result.put("success", false);
+                }
+
             } catch (Exception e) {
-                url = HOME_URL;
+                try {
+                    result.put("success", false);
+                    result.put("message", "Connection error: " + e.getMessage());
+                } catch (Exception ignored) {}
+            } finally {
+                if (conn != null) conn.disconnect();
             }
 
-        } else {
-            url = "https://" + input;
-        }
-
-        webView.loadUrl(url);
-        addressBar.clearFocus();
-
-        android.view.inputmethod.InputMethodManager imm =
-                (android.view.inputmethod.InputMethodManager)
-                getSystemService(INPUT_METHOD_SERVICE);
-
-        if (imm != null) {
-            imm.hideSoftInputFromWindow(
-                    addressBar.getWindowToken(), 0);
-        }
+            JSONObject finalResult = result;
+            runOnUiThread(() -> callback.onResult(finalResult));
+        });
     }
 
-    private void updateNavigation() {
-        if (backButton != null) {
-            backButton.setEnabled(webView.canGoBack());
-        }
+    private void loadMovies() {
+        heading("Latest Movies");
+        message("Loading movies...");
+        request("/movies", "GET", null, false, data -> {
+            heading("Latest Movies");
+            if (!data.optBoolean("success")) {
+                message(data.optString("message", "Unable to load movies"));
+                return;
+            }
 
-        if (forwardButton != null) {
-            forwardButton.setEnabled(webView.canGoForward());
-        }
+            JSONArray movies = data.optJSONArray("movies");
+            if (movies == null || movies.length() == 0) {
+                message("No movies available yet.");
+                return;
+            }
+
+            for (int i = 0; i < movies.length(); i++) {
+                JSONObject movie = movies.optJSONObject(i);
+                if (movie == null) continue;
+
+                String title = movie.optString("title", "Movie");
+                String description =
+                    movie.optString("description", "BUJURA Movie");
+
+                String video = movie.optString("video_url", "");
+
+                card(title, description, () -> {
+                    new AlertDialog.Builder(this)
+                        .setTitle(title)
+                        .setMessage(description)
+                        .setPositiveButton("Play", (d, w) -> {
+                            if (!video.isEmpty()) openVideo(video);
+                            else toast("Video haipatikani");
+                        })
+                        .setNegativeButton("Close", null)
+                        .show();
+                });
+            }
+        });
     }
 
-    private ArrayList<String> readList(String key) {
+    private void loadSeries() {
+        heading("TV Series");
+        message("Loading series...");
+        request("/series", "GET", null, false, data -> {
+            heading("TV Series");
+            JSONArray list = data.optJSONArray("series");
 
-        ArrayList<String> items = new ArrayList<>();
+            if (list == null || list.length() == 0) {
+                message("No series available.");
+                return;
+            }
 
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject item = list.optJSONObject(i);
+                if (item == null) continue;
+                card(
+                    item.optString("title", "Series"),
+                    item.optInt("episode_count") + " Episodes",
+                    () -> toast("Series detail API itaongezwa")
+                );
+            }
+        });
+    }
+
+    private void loadLive() {
+        heading("Live TV");
+        message("Loading channels...");
+        request("/live", "GET", null, false, data -> {
+            heading("Live TV");
+            JSONArray list = data.optJSONArray("live");
+
+            if (list == null || list.length() == 0) {
+                message("No live channels available.");
+                return;
+            }
+
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject item = list.optJSONObject(i);
+                if (item == null) continue;
+                String url = item.optString("stream_url", "");
+                card(
+                    item.optString("title", "Live Channel"),
+                    "Live Channel",
+                    () -> openVideo(url)
+                );
+            }
+        });
+    }
+
+    private void openVideo(String address) {
         try {
-            JSONArray array = new JSONArray(
-                    preferences.getString(key, "[]"));
-
-            for (int i = 0; i < array.length(); i++) {
-                items.add(array.getString(i));
+            if (address == null || address.trim().isEmpty()) {
+                toast("Video haipatikani");
+                return;
             }
-        } catch (Exception ignored) {
-        }
 
-        return items;
+            android.content.Intent intent =
+                new android.content.Intent(this, VideoPlayerActivity.class);
+
+            intent.putExtra("video_url", address);
+            startActivity(intent);
+
+        } catch (Exception e) {
+            toast("Cannot open video: " + e.getMessage());
+        }
     }
 
-    private void saveList(String key, ArrayList<String> items) {
+    private void showAccount() {
+        heading("My Account");
 
-        JSONArray array = new JSONArray();
+        if (!token.isEmpty()) {
+            message("Logged in as: " + username);
+            message("Role: " + role);
 
-        for (String item : items) {
-            array.put(item);
+            if ("admin".equals(role)) {
+                content.addView(button(
+                    "Admin Dashboard", this::loadAdmin
+                ));
+            }
+
+            content.addView(button("Logout", () -> {
+                token = "";
+                username = "";
+                role = "guest";
+                getSharedPreferences(PREF, MODE_PRIVATE)
+                    .edit().clear().apply();
+                showAccount();
+            }));
+        } else {
+            message("Login to your BUJURA account.");
+            content.addView(button(
+                "User Login", () -> loginDialog(false)
+            ));
+            content.addView(button(
+                "Admin Login", () -> loginDialog(true)
+            ));
         }
-
-        preferences.edit()
-                .putString(key, array.toString())
-                .apply();
     }
 
-    private void saveHistory(String url) {
+    private void loginDialog(boolean admin) {
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(20, 5, 20, 5);
 
-        if (url == null || url.isEmpty()) return;
+        EditText user = new EditText(this);
+        user.setHint("Username");
+        form.addView(user);
 
-        ArrayList<String> history = readList("history");
-
-        history.remove(url);
-        history.add(0, url);
-
-        while (history.size() > 100) {
-            history.remove(history.size() - 1);
-        }
-
-        saveList("history", history);
-    }
-
-    private void addBookmark() {
-
-        String url = webView.getUrl();
-
-        if (url == null) return;
-
-        ArrayList<String> bookmarks = readList("bookmarks");
-
-        if (bookmarks.contains(url)) {
-            Toast.makeText(this,
-                    "Website tayari ipo kwenye Bookmarks.",
-                    Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        bookmarks.add(0, url);
-        saveList("bookmarks", bookmarks);
-
-        Toast.makeText(this,
-                "Bookmark imehifadhiwa.",
-                Toast.LENGTH_SHORT).show();
-    }
-
-    private void showSavedList(String key, String title) {
-
-        ArrayList<String> items = readList(key);
-
-        if (items.isEmpty()) {
-            Toast.makeText(this,
-                    "Hakuna taarifa zilizohifadhiwa.",
-                    Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        String[] entries = items.toArray(new String[0]);
+        EditText pass = new EditText(this);
+        pass.setHint("Password");
+        pass.setInputType(129);
+        form.addView(pass);
 
         new AlertDialog.Builder(this)
-                .setTitle(title)
-                .setItems(entries, (dialog, which) -> {
-                    webView.loadUrl(entries[which]);
-                })
-                .setNegativeButton("Close", null)
-                .show();
-    }
+            .setTitle(admin ? "Admin Login" : "User Login")
+            .setView(form)
+            .setPositiveButton("Login", (d, w) -> {
+                try {
+                    JSONObject body = new JSONObject();
+                    body.put("username", user.getText().toString().trim());
+                    body.put("password", pass.getText().toString());
 
-    private void showHistory() {
-        showSavedList("history", "BUJURA History");
-    }
+                    request(
+                        admin ? "/admin/login" : "/login",
+                        "POST", body, false, result -> {
+                            if (!result.optBoolean("success")) {
+                                toast(result.optString(
+                                    "message", "Login failed"
+                                ));
+                                return;
+                            }
 
-    private void showBookmarks() {
-        showSavedList("bookmarks", "BUJURA Bookmarks");
-    }
+                            token = result.optString("token", "");
+                            JSONObject account = result.optJSONObject("user");
+                            if (account != null) {
+                                username = account.optString("username", "");
+                                role = account.optString("role", "user");
+                            }
 
-    private void showDownloads() {
+                            getSharedPreferences(PREF, MODE_PRIVATE)
+                                .edit()
+                                .putString("token", token)
+                                .putString("username", username)
+                                .putString("role", role)
+                                .apply();
 
-        try {
-            Intent intent = new Intent(
-                    DownloadManager.ACTION_VIEW_DOWNLOADS);
-            startActivity(intent);
-        } catch (Exception e) {
-            Toast.makeText(this,
-                    "Downloads hazipatikani.",
-                    Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    private void startDownload(
-            String url,
-            String userAgent,
-            String contentDisposition,
-            String mimeType) {
-
-        try {
-            String fileName = URLUtil.guessFileName(
-                    url, contentDisposition, mimeType);
-
-            DownloadManager.Request request =
-                    new DownloadManager.Request(Uri.parse(url));
-
-            String cookies = CookieManager.getInstance().getCookie(url);
-
-            if (cookies != null) {
-                request.addRequestHeader("Cookie", cookies);
-            }
-
-            request.addRequestHeader("User-Agent", userAgent);
-
-            request.setTitle(fileName);
-            request.setDescription("BUJURA PLUS 2026 Download");
-            request.setNotificationVisibility(
-                    DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-
-            request.setDestinationInExternalPublicDir(
-                    Environment.DIRECTORY_DOWNLOADS, fileName);
-
-            long downloadId = manager.enqueue(request);
-
-            showProgress(downloadId, fileName);
-
-        } catch (Exception e) {
-            Toast.makeText(this,
-                    "Download imeshindikana: " + e.getMessage(),
-                    Toast.LENGTH_LONG).show();
-        }
-    }
-
-    private void showProgress(long downloadId, String fileName) {
-
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(35, 25, 35, 20);
-
-        TextView name = new TextView(this);
-        name.setText(fileName);
-
-        ProgressBar progress = new ProgressBar(
-                this, null,
-                android.R.attr.progressBarStyleHorizontal);
-
-        progress.setMax(100);
-
-        TextView details = new TextView(this);
-        details.setPadding(0, 20, 0, 0);
-
-        layout.addView(name);
-        layout.addView(progress);
-        layout.addView(details);
-
-        final Runnable[] pollTask = new Runnable[1];
-
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("BUJURA DOWNLOAD")
-                .setView(layout)
-                .setNegativeButton("Cancel", (d, w) -> {
-                    manager.remove(downloadId);
-                    handler.removeCallbacks(pollTask[0]);
-                })
-                .create();
-
-        dialog.setCancelable(false);
-        dialog.show();
-
-        final long[] lastBytes = {0};
-        final long[] lastTime = {System.currentTimeMillis()};
-
-        pollTask[0] = new Runnable() {
-            @Override
-            public void run() {
-
-                DownloadManager.Query query =
-                        new DownloadManager.Query()
-                        .setFilterById(downloadId);
-
-                Cursor cursor = manager.query(query);
-
-                if (cursor != null && cursor.moveToFirst()) {
-
-                    long downloaded = cursor.getLong(
-                            cursor.getColumnIndexOrThrow(
-                                    DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
-
-                    long total = cursor.getLong(
-                            cursor.getColumnIndexOrThrow(
-                                    DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
-
-                    int status = cursor.getInt(
-                            cursor.getColumnIndexOrThrow(
-                                    DownloadManager.COLUMN_STATUS));
-
-                    int percent = total > 0
-                            ? (int) (downloaded * 100 / total) : 0;
-
-                    long now = System.currentTimeMillis();
-
-                    double speed = Math.max(0,
-                            (downloaded - lastBytes[0]) * 1000.0 /
-                            Math.max(1, now - lastTime[0]));
-
-                    lastBytes[0] = downloaded;
-                    lastTime[0] = now;
-
-                    String speedText = speed >= 1024 * 1024
-                            ? String.format(Locale.US, "%.2f MB/s",
-                                    speed / (1024 * 1024))
-                            : String.format(Locale.US, "%.1f KB/s",
-                                    speed / 1024);
-
-                    progress.setProgress(percent);
-
-                    details.setText(
-                            percent + "% completed\n" +
-                            String.format(Locale.US, "%.1f MB / %.1f MB",
-                                    downloaded / (1024.0 * 1024),
-                                    total > 0 ? total / (1024.0 * 1024) : 0)
-                            + "\nSpeed: " + speedText);
-
-                    cursor.close();
-
-                    if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                        handler.removeCallbacks(this);
-                        progress.setProgress(100);
-                        dialog.dismiss();
-
-                        Toast.makeText(MainActivity.this,
-                                "Download imekamilika!",
-                                Toast.LENGTH_LONG).show();
-                        return;
-                    }
-
-                    if (status == DownloadManager.STATUS_FAILED) {
-                        handler.removeCallbacks(this);
-                        dialog.dismiss();
-
-                        Toast.makeText(MainActivity.this,
-                                "Download imeshindwa.",
-                                Toast.LENGTH_LONG).show();
-                        return;
-                    }
-
-                    handler.postDelayed(this, 1000);
-
-                } else {
-                    if (cursor != null) cursor.close();
-                    handler.removeCallbacks(this);
+                            showAccount();
+                            toast("Login successful");
+                        }
+                    );
+                } catch (Exception e) {
+                    toast("Invalid login details");
                 }
+            })
+            .setNegativeButton("Cancel", null)
+            .show();
+    }
+
+    private void loadAdmin() {
+        heading("Admin Dashboard");
+        message("Loading dashboard...");
+        request("/admin/dashboard", "GET", null, true, data -> {
+            heading("Admin Dashboard");
+            if (!data.optBoolean("success")) {
+                message(data.optString("message", "Access denied"));
+                return;
             }
-        };
 
-        handler.post(pollTask[0]);
+            JSONObject counts = data.optJSONObject("counts");
+            if (counts != null) {
+                message("Movies: " + counts.optInt("movies"));
+                message("Users: " + counts.optInt("users"));
+                message("Live channels: " + counts.optInt("live"));
+                message("Series: " + counts.optInt("series"));
+            }
+        });
     }
 
-    @Override
-    public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) {
-            webView.goBack();
-        } else {
-            super.onBackPressed();
-        }
-    }
-
-    @Override
-    protected void onSaveInstanceState(Bundle outState) {
-        super.onSaveInstanceState(outState);
-
-        if (webView != null) {
-            webView.saveState(outState);
-        }
+    private void toast(String value) {
+        Toast.makeText(this, value, Toast.LENGTH_LONG).show();
     }
 
     @Override
     protected void onDestroy() {
-        if (webView != null) {
-            webView.destroy();
-            webView = null;
-        }
-
         super.onDestroy();
+        executor.shutdown();
     }
 }

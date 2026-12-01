@@ -5,6 +5,12 @@
         android:label="BUJURA PLUS 2026"
         android:usesCleartextTraffic="true">
         <activity
+            android:name=".VideoPlayerActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <activity
             android:name=".MainActivity"
             android:exported="true">
             <intent-filter>
