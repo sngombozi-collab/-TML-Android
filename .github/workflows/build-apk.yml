@@ -10,7 +10,7 @@ on:
       - '.github/workflows/build-apk.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -49,3 +49,14 @@ jobs:
           name: BUJURA-PLUS-2026-Native-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Publish Direct APK Download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: native-apk-latest
+          name: BUJURA PLUS 2026 Latest APK
+          body: Latest BUJURA PLUS 2026 Native Android APK.
+          files: android/app/build/outputs/apk/debug/app-debug.apk
+          overwrite_files: true
+          make_latest: true
+          fail_on_unmatched_files: true
