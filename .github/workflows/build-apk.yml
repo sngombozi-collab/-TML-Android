@@ -60,18 +60,18 @@ jobs:
           test -n "$BUJURA_KEY_PASSWORD"
           gradle -p android --no-daemon assembleRelease
           cp android/app/build/outputs/apk/release/app-release.apk \
-             android/app/build/outputs/apk/release/app-debug.apk
+             android/app/build/outputs/apk/release/BUJURA-PLUS-2026.apk
 
       - name: Verify APK signature
         run: |
-          APK=android/app/build/outputs/apk/release/app-debug.apk
+          APK=android/app/build/outputs/apk/release/BUJURA-PLUS-2026.apk
           $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs "$APK"
 
       - name: Upload Native APK
         uses: actions/upload-artifact@v4
         with:
           name: BUJURA-PLUS-2026-Native-APK
-          path: android/app/build/outputs/apk/release/app-debug.apk
+          path: android/app/build/outputs/apk/release/BUJURA-PLUS-2026.apk
           if-no-files-found: error
 
       - name: Publish Direct APK Download
@@ -80,7 +80,7 @@ jobs:
           tag_name: native-apk-latest
           name: BUJURA PLUS 2026 Latest APK
           body: Latest permanently signed BUJURA PLUS 2026 APK.
-          files: android/app/build/outputs/apk/release/app-debug.apk
+          files: android/app/build/outputs/apk/release/BUJURA-PLUS-2026.apk
           overwrite_files: true
           make_latest: true
           fail_on_unmatched_files: true
