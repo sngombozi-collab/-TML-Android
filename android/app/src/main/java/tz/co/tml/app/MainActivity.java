@@ -253,12 +253,6 @@ public class MainActivity extends Activity {
                     ValueCallback<Uri[]> callback,
                     WebChromeClient.FileChooserParams params
                 ) {
-                    Toast.makeText(
-                        MainActivity.this,
-                        "File chooser imeitwa",
-                        Toast.LENGTH_LONG
-                    ).show();
-
                     if (filePathCallback != null) {
                         filePathCallback.onReceiveValue(null);
                     }
