@@ -14,6 +14,9 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.CookieManager;
 import android.content.SharedPreferences;
+import android.content.Intent;
+import android.net.Uri;
+import android.webkit.ValueCallback;
 import org.json.*;
 import java.net.*;
 import java.io.*;
@@ -35,6 +38,8 @@ public class MainActivity extends Activity {
 
     private LinearLayout root, content, nav;
     private WebView webView;
+    private ValueCallback<Uri[]> filePathCallback;
+    private static final int FILE_CHOOSER_REQUEST = 2026;
     private String currentPage = "home";
     private final ExecutorService executor =
         Executors.newSingleThreadExecutor();
@@ -230,6 +235,8 @@ public class MainActivity extends Activity {
 
             WebSettings settings = webView.getSettings();
             settings.setJavaScriptEnabled(true);
+            settings.setAllowFileAccess(true);
+            settings.setAllowContentAccess(true);
             settings.setDomStorageEnabled(true);
             settings.setMediaPlaybackRequiresUserGesture(false);
             settings.setLoadWithOverviewMode(true);
@@ -239,7 +246,51 @@ public class MainActivity extends Activity {
             CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
 
             webView.setWebViewClient(new WebViewClient());
-            webView.setWebChromeClient(new WebChromeClient());
+            webView.setWebChromeClient(new WebChromeClient() {
+                @Override
+                public boolean onShowFileChooser(
+                    WebView view,
+                    ValueCallback<Uri[]> callback,
+                    WebChromeClient.FileChooserParams params
+                ) {
+                    if (filePathCallback != null) {
+                        filePathCallback.onReceiveValue(null);
+                    }
+
+                    filePathCallback = callback;
+
+                    try {
+                        Intent intent = params.createIntent();
+                        startActivityForResult(intent, FILE_CHOOSER_REQUEST);
+                        return true;
+                    } catch (Exception firstError) {
+                        try {
+                            Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+                            intent.addCategory(Intent.CATEGORY_OPENABLE);
+                            intent.setType("*/*");
+                            intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,
+                                params.getMode() ==
+                                WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE);
+
+                            startActivityForResult(
+                                Intent.createChooser(intent, "Chagua faili"),
+                                FILE_CHOOSER_REQUEST
+                            );
+                            return true;
+                        } catch (Exception secondError) {
+                            filePathCallback = null;
+                            callback.onReceiveValue(null);
+                            runOnUiThread(() ->
+                                Toast.makeText(MainActivity.this,
+                                    "Imeshindwa kufungua mafaili: " +
+                                    secondError.getMessage(),
+                                    Toast.LENGTH_LONG).show()
+                            );
+                            return false;
+                        }
+                    }
+                }
+            });
 
             webView.loadUrl("https://bujura-stream-test.onrender.com");
         }
@@ -250,6 +301,28 @@ public class MainActivity extends Activity {
 
         int height = (int) (getResources().getDisplayMetrics().heightPixels * 0.72f);
         content.addView(webView, new LinearLayout.LayoutParams(-1, height));
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == FILE_CHOOSER_REQUEST) {
+            if (filePathCallback == null) return;
+            Uri[] results = null;
+            if (resultCode == RESULT_OK && data != null) {
+                if (data.getClipData() != null) {
+                    int count = data.getClipData().getItemCount();
+                    results = new Uri[count];
+                    for (int i = 0; i < count; i++) {
+                        results[i] = data.getClipData().getItemAt(i).getUri();
+                    }
+                } else if (data.getData() != null) {
+                    results = new Uri[]{data.getData()};
+                }
+            }
+            filePathCallback.onReceiveValue(results);
+            filePathCallback = null;
+        }
     }
 
     private void loadMovies() {
