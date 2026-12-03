@@ -48,6 +48,7 @@ public class MainActivity extends Activity {
     private String role = "guest";
 
     private LinearLayout root, content, nav;
+    private ScrollView pageScroll;
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
     private static final int FILE_CHOOSER_REQUEST = 2026;
@@ -129,15 +130,15 @@ public class MainActivity extends Activity {
         controls.addView(button("Reload", () -> { if (webView != null && "home".equals(currentPage)) webView.reload(); else renderCurrentPage(); }), new LinearLayout.LayoutParams(0, 48, 1));
         root.addView(controls);
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setVerticalScrollBarEnabled(true);
-        scroll.setSmoothScrollingEnabled(true);
+        pageScroll = new ScrollView(this);
+        pageScroll.setFillViewport(true);
+        pageScroll.setVerticalScrollBarEnabled(true);
+        pageScroll.setSmoothScrollingEnabled(true);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(10, 10, 10, 20);
-        scroll.addView(content);
-        root.addView(scroll, new LinearLayout.LayoutParams(
+        pageScroll.addView(content);
+        root.addView(pageScroll, new LinearLayout.LayoutParams(
             -1, 0, 1
         ));
 
@@ -153,6 +154,30 @@ public class MainActivity extends Activity {
         addNav("Account", this::showAccount);
 
         setContentView(root);
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BLUE);
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            view.setPadding(
+                insets.getSystemWindowInsetLeft(),
+                insets.getSystemWindowInsetTop(),
+                insets.getSystemWindowInsetRight(),
+                insets.getSystemWindowInsetBottom()
+            );
+            return insets;
+        });
+        root.requestApplyInsets();
+    }
+
+    private void ensureNativeContent() {
+        if (webView != null && webView.getParent() == root) {
+            root.removeView(webView);
+        } else if (webView != null && webView.getParent() instanceof android.view.ViewGroup) {
+            ((android.view.ViewGroup) webView.getParent()).removeView(webView);
+        }
+        if (pageScroll.getParent() != root) {
+            int navIndex = root.indexOfChild(nav);
+            root.addView(pageScroll, navIndex, new LinearLayout.LayoutParams(-1, 0, 1));
+        }
     }
 
     private void addNav(String name, Runnable action) {
@@ -165,6 +190,7 @@ public class MainActivity extends Activity {
     }
 
     private void heading(String title) {
+        if (!"home".equals(currentPage)) ensureNativeContent();
         content.removeAllViews();
         TextView h = text(title, 21, WHITE);
         h.setTypeface(null, Typeface.BOLD);
@@ -363,9 +389,10 @@ public class MainActivity extends Activity {
         if (webView.getParent() != null) {
             ((android.view.ViewGroup) webView.getParent()).removeView(webView);
         }
-
+        if (pageScroll.getParent() == root) root.removeView(pageScroll);
         content.setPadding(0, 0, 0, 0);
-        content.addView(webView, new LinearLayout.LayoutParams(-1, -1));
+        int navIndex = root.indexOfChild(nav);
+        root.addView(webView, navIndex, new LinearLayout.LayoutParams(-1, 0, 1));
     }
 
     @Override
