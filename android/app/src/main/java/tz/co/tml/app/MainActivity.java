@@ -2,6 +2,9 @@ package tz.co.tml.app;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.DownloadManager;
+import android.os.Environment;
+import android.webkit.URLUtil;
 import android.app.AlertDialog;
 import android.os.Bundle;
 import android.os.Build;
@@ -24,6 +27,8 @@ import org.json.*;
 import java.net.*;
 import java.io.*;
 import java.util.concurrent.*;
+import java.util.ArrayDeque;
+import java.util.Deque;
 
 public class MainActivity extends Activity {
 
@@ -49,6 +54,9 @@ public class MainActivity extends Activity {
     private EditText uploadTitle, uploadDescription, uploadCategory;
     private CheckBox uploadPremium;
     private String currentPage = "home";
+    private final Deque<String> pageBackStack = new ArrayDeque<>();
+    private final Deque<String> pageForwardStack = new ArrayDeque<>();
+    private Button backButton, forwardButton;
     private final ExecutorService executor =
         Executors.newSingleThreadExecutor();
 
@@ -103,7 +111,21 @@ public class MainActivity extends Activity {
         subtitle.setGravity(Gravity.CENTER);
         root.addView(subtitle);
 
+        LinearLayout controls = new LinearLayout(this);
+        controls.setOrientation(LinearLayout.HORIZONTAL);
+        controls.setGravity(Gravity.CENTER);
+        controls.setBackgroundColor(BLUE);
+        backButton = button("← Back", this::goBack);
+        forwardButton = button("Forward →", this::goForward);
+        controls.addView(backButton, new LinearLayout.LayoutParams(0, 48, 1));
+        controls.addView(forwardButton, new LinearLayout.LayoutParams(0, 48, 1));
+        controls.addView(button("Reload", () -> { if (webView != null && "home".equals(currentPage)) webView.reload(); else renderCurrentPage(); }), new LinearLayout.LayoutParams(0, 48, 1));
+        root.addView(controls);
+
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(true);
+        scroll.setSmoothScrollingEnabled(true);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(10, 10, 10, 20);
@@ -235,7 +257,7 @@ public class MainActivity extends Activity {
 
 
     private void loadHome() {
-        currentPage = "home";
+        navigatePage("home");
         heading("BUJURA stream+");
 
         if (webView == null) {
@@ -253,7 +275,35 @@ public class MainActivity extends Activity {
             CookieManager.getInstance().setAcceptCookie(true);
             CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
 
-            webView.setWebViewClient(new WebViewClient());
+            webView.setVerticalScrollBarEnabled(true);
+            webView.setHorizontalScrollBarEnabled(false);
+            webView.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+            webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, size) -> {
+                try {
+                    DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+                    String fileName = URLUtil.guessFileName(url, contentDisposition, mimeType);
+                    DownloadManager.Request download = new DownloadManager.Request(Uri.parse(url));
+                    download.setTitle(fileName);
+                    download.setDescription("Inapakua kutoka BUJURA stream+");
+                    download.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                    download.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName);
+                    download.setAllowedOverMetered(true);
+                    download.setAllowedOverRoaming(true);
+                    String cookie = CookieManager.getInstance().getCookie(url);
+                    if (cookie != null) download.addRequestHeader("Cookie", cookie);
+                    if (userAgent != null) download.addRequestHeader("User-Agent", userAgent);
+                    manager.enqueue(download);
+                    toast("Download imeanza: " + fileName);
+                } catch (Exception e) { toast("Download imeshindwa: " + e.getMessage()); }
+            });
+            webView.setWebViewClient(new WebViewClient() {
+                @Override public void onPageFinished(WebView view, String url) {
+                    super.onPageFinished(view, url);
+                    String css = "(function(){var s=document.createElement('style');s.innerHTML='html,body{width:100%!important;max-width:100%!important;min-height:100%!important;overflow-x:hidden!important;overflow-y:auto!important}body{box-sizing:border-box!important}*{box-sizing:border-box}';if(location.pathname.indexOf('/admin')===0){s.innerHTML+=' .container,.container-fluid,.admin-container,.main-content,.content,.page-container{width:100%!important;max-width:none!important;margin-left:0!important;margin-right:0!important}';}document.head.appendChild(s);})();";
+                    view.evaluateJavascript(css, null);
+                    updateNavigationButtons();
+                }
+            });
             webView.setWebChromeClient(new WebChromeClient() {
                 @Override
                 public boolean onShowFileChooser(
@@ -307,8 +357,8 @@ public class MainActivity extends Activity {
             ((android.view.ViewGroup) webView.getParent()).removeView(webView);
         }
 
-        int height = (int) (getResources().getDisplayMetrics().heightPixels * 0.72f);
-        content.addView(webView, new LinearLayout.LayoutParams(-1, height));
+        content.setPadding(0, 0, 0, 0);
+        content.addView(webView, new LinearLayout.LayoutParams(-1, -1));
     }
 
     @Override
@@ -351,7 +401,7 @@ public class MainActivity extends Activity {
     }
 
     private void loadMovies() {
-        currentPage = "movies";
+        navigatePage("movies");
         heading("Latest Movies");
         message("Loading movies...");
         request("/movies", "GET", null, false, data -> {
@@ -393,7 +443,7 @@ public class MainActivity extends Activity {
     }
 
     private void loadSeries() {
-        currentPage = "series";
+        navigatePage("series");
         heading("TV Series");
         message("Loading series...");
         request("/series", "GET", null, false, data -> {
@@ -418,7 +468,7 @@ public class MainActivity extends Activity {
     }
 
     private void loadLive() {
-        currentPage = "live";
+        navigatePage("live");
         heading("Live TV");
         message("Loading channels...");
         request("/live", "GET", null, false, data -> {
@@ -462,7 +512,7 @@ public class MainActivity extends Activity {
     }
 
     private void showAccount() {
-        currentPage = "account";
+        navigatePage("account");
         heading("My Account");
 
         if (!token.isEmpty()) {
@@ -504,7 +554,7 @@ public class MainActivity extends Activity {
             return;
         }
 
-        currentPage = "movie-upload";
+        navigatePage("movie-upload");
         selectedMovieUri = null;
         heading("Upload New Movie");
         message("Video itapakiwa moja kwa moja kwenye BUJURA server.");
@@ -653,6 +703,7 @@ public class MainActivity extends Activity {
     }
 
     private void loadAdmin() {
+        navigatePage("admin");
         heading("Admin Dashboard");
         message("Loading dashboard...");
         request("/api/admin/dashboard", "GET", null, true, data -> {
@@ -677,13 +728,58 @@ public class MainActivity extends Activity {
     }
 
 
+    private void navigatePage(String page) {
+        if (!page.equals(currentPage)) {
+            pageBackStack.push(currentPage);
+            pageForwardStack.clear();
+            currentPage = page;
+        }
+        updateNavigationButtons();
+    }
+
+    private void updateNavigationButtons() {
+        if (backButton != null) backButton.setEnabled(!pageBackStack.isEmpty() || (webView != null && webView.canGoBack()));
+        if (forwardButton != null) forwardButton.setEnabled(!pageForwardStack.isEmpty() || (webView != null && webView.canGoForward()));
+    }
+
+    private void renderCurrentPage() {
+        switch (currentPage) {
+            case "movies": loadMovies(); break;
+            case "series": loadSeries(); break;
+            case "live": loadLive(); break;
+            case "account": showAccount(); break;
+            case "admin": loadAdmin(); break;
+            case "movie-upload": showMovieUpload(); break;
+            default: loadHome(); break;
+        }
+    }
+
+    private void goBack() {
+        if (!pageBackStack.isEmpty()) {
+            pageForwardStack.push(currentPage);
+            currentPage = pageBackStack.pop();
+            renderCurrentPage();
+        } else if (webView != null && webView.canGoBack()) webView.goBack();
+        updateNavigationButtons();
+    }
+
+    private void goForward() {
+        if (!pageForwardStack.isEmpty()) {
+            pageBackStack.push(currentPage);
+            currentPage = pageForwardStack.pop();
+            renderCurrentPage();
+        } else if (webView != null && webView.canGoForward()) webView.goForward();
+        updateNavigationButtons();
+    }
+
     @Override
     public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) {
-            webView.goBack();
-        } else {
-            super.onBackPressed();
-        }
+        if (!pageBackStack.isEmpty()) goBack();
+        else if (webView != null && webView.canGoBack()) webView.goBack();
+        else if (!"home".equals(currentPage)) {
+            currentPage = "home";
+            renderCurrentPage();
+        } else super.onBackPressed();
     }
 
     @Override
