@@ -3,6 +3,9 @@ package tz.co.tml.app;
 import android.Manifest;
 import android.app.Activity;
 import android.app.DownloadManager;
+import android.database.Cursor;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Environment;
 import android.webkit.URLUtil;
 import android.app.AlertDialog;
@@ -57,6 +60,9 @@ public class MainActivity extends Activity {
     private final Deque<String> pageBackStack = new ArrayDeque<>();
     private final Deque<String> pageForwardStack = new ArrayDeque<>();
     private Button backButton, forwardButton;
+    private long pendingUpdateDownloadId = -1;
+    private Uri pendingInstallUri;
+    private final Handler updateHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService executor =
         Executors.newSingleThreadExecutor();
 
@@ -75,6 +81,7 @@ public class MainActivity extends Activity {
 
         buildHome();
         loadHome();
+        checkForAppUpdate();
     }
 
     private TextView text(String value, int size, int color) {
@@ -721,6 +728,166 @@ public class MainActivity extends Activity {
                 message("Series: " + counts.optInt("series"));
             }
         });
+    }
+
+
+    // Checks the latest signed APK release without interrupting normal app startup.
+    private void checkForAppUpdate() {
+        executor.execute(() -> {
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL("https://api.github.com/repos/sngombozi-collab/-TML-Android/releases/tags/native-apk-latest");
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(20000);
+                conn.setRequestProperty("Accept", "application/vnd.github+json");
+                conn.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
+                if (conn.getResponseCode() != 200) return;
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                try (InputStream in = conn.getInputStream()) {
+                    byte[] buffer = new byte[4096]; int n;
+                    while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+                }
+                JSONObject release = new JSONObject(out.toString("UTF-8"));
+                JSONArray assets = release.optJSONArray("assets");
+                if (assets == null) return;
+                String versionUrl = null;
+                for (int i = 0; i < assets.length(); i++) {
+                    JSONObject asset = assets.optJSONObject(i);
+                    if (asset != null && "version.json".equals(asset.optString("name"))) {
+                        versionUrl = asset.optString("browser_download_url", null);
+                        break;
+                    }
+                }
+                if (versionUrl == null) return;
+                JSONObject version = fetchUpdateJson(versionUrl);
+                if (version == null) return;
+                int latestCode = version.optInt("versionCode", 0);
+                String latestName = version.optString("versionName", "");
+                String apkUrl = version.optString("apkUrl", "");
+                int installedCode = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+                if (latestCode > installedCode && !apkUrl.isEmpty()) {
+                    final String name = latestName;
+                    final String downloadUrl = apkUrl;
+                    runOnUiThread(() -> showUpdateDialog(name, downloadUrl));
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        });
+    }
+
+    private JSONObject fetchUpdateJson(String address) {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(address).openConnection();
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(20000);
+            conn.setRequestProperty("Accept", "application/json");
+            if (conn.getResponseCode() != 200) return null;
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            try (InputStream in = conn.getInputStream()) {
+                byte[] buffer = new byte[2048]; int n;
+                while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+            }
+            return new JSONObject(out.toString("UTF-8"));
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private void showUpdateDialog(String versionName, String apkUrl) {
+        if (isFinishing()) return;
+        new AlertDialog.Builder(this)
+            .setTitle("BUJURA PLUS 2026 – Update mpya")
+            .setMessage("Toleo jipya " + versionName + " linapatikana. Ungependa kusasisha sasa?")
+            .setPositiveButton("Ruhusu", (dialog, which) -> downloadUpdate(apkUrl, versionName))
+            .setNegativeButton("Baadaye", null)
+            .setCancelable(true)
+            .show();
+    }
+
+    private void downloadUpdate(String apkUrl, String versionName) {
+        try {
+            DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(apkUrl));
+            request.setTitle("BUJURA PLUS 2026 " + versionName);
+            request.setDescription("Inapakua update rasmi...");
+            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            request.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "BUJURA-PLUS-2026-update.apk");
+            pendingUpdateDownloadId = manager.enqueue(request);
+            toast("Update inapakuliwa. Utaombwa kuruhusu usakinishaji ikikamilika.");
+            watchUpdateDownload();
+        } catch (Exception e) {
+            toast("Imeshindwa kuanza update: " + e.getMessage());
+        }
+    }
+
+    private void watchUpdateDownload() {
+        updateHandler.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (pendingUpdateDownloadId < 0) return;
+                DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+                DownloadManager.Query query = new DownloadManager.Query().setFilterById(pendingUpdateDownloadId);
+                try (Cursor cursor = manager.query(query)) {
+                    if (cursor != null && cursor.moveToFirst()) {
+                        int status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+                        if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                            pendingInstallUri = manager.getUriForDownloadedFile(pendingUpdateDownloadId);
+                            pendingUpdateDownloadId = -1;
+                            installDownloadedUpdate();
+                            return;
+                        } else if (status == DownloadManager.STATUS_FAILED) {
+                            int reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON));
+                            pendingUpdateDownloadId = -1;
+                            toast("Upakuaji wa update umeshindwa. Jaribu tena. (" + reason + ")");
+                            return;
+                        }
+                    }
+                } catch (Exception e) {
+                    pendingUpdateDownloadId = -1;
+                    toast("Imeshindwa kuthibitisha APK iliyopakuliwa.");
+                    return;
+                }
+                updateHandler.postDelayed(this, 1000);
+            }
+        }, 1000);
+    }
+
+    private void installDownloadedUpdate() {
+        if (pendingInstallUri == null) {
+            toast("APK ya update haijapatikana.");
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            toast("Ruhusu Install unknown apps kwa BUJURA, kisha rudi hapa.");
+            Intent settings = new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:" + getPackageName()));
+            startActivity(settings);
+            return;
+        }
+        try {
+            Intent install = new Intent(Intent.ACTION_VIEW);
+            install.setDataAndType(pendingInstallUri, "application/vnd.android.package-archive");
+            install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            install.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(install);
+        } catch (Exception e) {
+            toast("Imeshindwa kufungua kisakinishi cha Android: " + e.getMessage());
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (pendingInstallUri != null &&
+            (Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls())) {
+            installDownloadedUpdate();
+        }
     }
 
     private void toast(String value) {
