@@ -1,8 +1,11 @@
 package tz.co.tml.app;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.os.Bundle;
+import android.os.Build;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.view.Gravity;
@@ -40,6 +43,11 @@ public class MainActivity extends Activity {
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
     private static final int FILE_CHOOSER_REQUEST = 2026;
+    private static final int MOVIE_PICKER_REQUEST = 2027;
+    private static final int NOTIFICATION_PERMISSION_REQUEST = 2028;
+    private Uri selectedMovieUri;
+    private EditText uploadTitle, uploadDescription, uploadCategory;
+    private CheckBox uploadPremium;
     private String currentPage = "home";
     private final ExecutorService executor =
         Executors.newSingleThreadExecutor();
@@ -306,6 +314,23 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+
+        if (requestCode == MOVIE_PICKER_REQUEST) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                selectedMovieUri = data.getData();
+                try {
+                    getContentResolver().takePersistableUriPermission(
+                        selectedMovieUri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    );
+                } catch (Exception ignored) {}
+
+                if (uploadTitle != null) {
+                    toast("Video imechaguliwa: " + selectedMovieUri.getLastPathSegment());
+                }
+            }
+            return;
+        }
+
         if (requestCode == FILE_CHOOSER_REQUEST) {
             if (filePathCallback == null) return;
             Uri[] results = null;
@@ -448,6 +473,9 @@ public class MainActivity extends Activity {
                 content.addView(button(
                     "Admin Dashboard", this::loadAdmin
                 ));
+                content.addView(button(
+                    "Movie Upload", this::showMovieUpload
+                ));
             }
 
             content.addView(button("Logout", () -> {
@@ -467,6 +495,102 @@ public class MainActivity extends Activity {
                 "Admin Login", () -> loginDialog(true)
             ));
         }
+    }
+
+
+    private void showMovieUpload() {
+        if (!"admin".equals(role) || token.isEmpty()) {
+            toast("Admin access required.");
+            return;
+        }
+
+        currentPage = "movie-upload";
+        selectedMovieUri = null;
+        heading("Upload New Movie");
+        message("Video itapakiwa moja kwa moja kwenye BUJURA server.");
+
+        uploadTitle = new EditText(this);
+        uploadTitle.setHint("Movie title");
+        content.addView(uploadTitle);
+
+        uploadDescription = new EditText(this);
+        uploadDescription.setHint("Description");
+        uploadDescription.setMinLines(2);
+        content.addView(uploadDescription);
+
+        uploadCategory = new EditText(this);
+        uploadCategory.setHint("Category (mfano Action, Drama)");
+        uploadCategory.setText("Movies");
+        content.addView(uploadCategory);
+
+        uploadPremium = new CheckBox(this);
+        uploadPremium.setText("Premium Movie");
+        uploadPremium.setTextColor(WHITE);
+        content.addView(uploadPremium);
+
+        TextView selected = text("Hakuna video iliyochaguliwa.", 14, WHITE);
+        content.addView(selected);
+
+        content.addView(button("Choose Video", () -> {
+            Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            pick.addCategory(Intent.CATEGORY_OPENABLE);
+            pick.setType("video/*");
+            pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION |
+                          Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            startActivityForResult(pick, MOVIE_PICKER_REQUEST);
+        }));
+
+        content.addView(button("Start Upload", () -> {
+            if (!"admin".equals(role) || token.isEmpty()) {
+                toast("Admin access required.");
+                return;
+            }
+
+            String title = uploadTitle.getText().toString().trim();
+            if (title.isEmpty()) {
+                toast("Ingiza movie title.");
+                return;
+            }
+            if (selectedMovieUri == null) {
+                toast("Chagua video kwanza.");
+                return;
+            }
+
+            if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(
+                    new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                    NOTIFICATION_PERMISSION_REQUEST
+                );
+                toast("Ruhusu notifications kisha bonyeza Start Upload tena.");
+                return;
+            }
+
+            Intent service = new Intent(this, UploadService.class);
+            service.putExtra(UploadService.EXTRA_TOKEN, token);
+            service.putExtra(UploadService.EXTRA_URI, selectedMovieUri.toString());
+            service.putExtra(UploadService.EXTRA_TITLE, title);
+            service.putExtra(UploadService.EXTRA_DESCRIPTION,
+                uploadDescription.getText().toString().trim());
+            service.putExtra(UploadService.EXTRA_CATEGORY,
+                uploadCategory.getText().toString().trim());
+            service.putExtra(UploadService.EXTRA_PREMIUM,
+                uploadPremium.isChecked());
+
+            try {
+                if (Build.VERSION.SDK_INT >= 26) {
+                    startForegroundService(service);
+                } else {
+                    startService(service);
+                }
+                toast("Upload imeanzishwa. Angalia notification.");
+            } catch (Exception e) {
+                toast("Imeshindwa kuanza upload: " + e.getMessage());
+            }
+        }));
+
+        content.addView(button("Back to Account", this::showAccount));
     }
 
     private void loginDialog(boolean admin) {
@@ -493,7 +617,7 @@ public class MainActivity extends Activity {
                     body.put("password", pass.getText().toString());
 
                     request(
-                        admin ? "/admin/login" : "/login",
+                        admin ? "/api/admin/login" : "/api/login",
                         "POST", body, false, result -> {
                             if (!result.optBoolean("success")) {
                                 toast(result.optString(
@@ -531,7 +655,7 @@ public class MainActivity extends Activity {
     private void loadAdmin() {
         heading("Admin Dashboard");
         message("Loading dashboard...");
-        request("/admin/dashboard", "GET", null, true, data -> {
+        request("/api/admin/dashboard", "GET", null, true, data -> {
             heading("Admin Dashboard");
             if (!data.optBoolean("success")) {
                 message(data.optString("message", "Access denied"));
