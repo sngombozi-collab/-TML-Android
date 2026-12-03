@@ -147,11 +147,8 @@ public class MainActivity extends Activity {
         nav.setGravity(Gravity.CENTER);
         root.addView(nav);
 
-        addNav("Home", this::loadHome);
-        addNav("Movies", this::loadMovies);
-        addNav("Series", this::loadSeries);
-        addNav("Live TV", this::loadLive);
-        addNav("Account", this::showAccount);
+        // Hide native bottom navigation; keep the full screen for page content.
+        nav.setVisibility(View.GONE);
 
         setContentView(root);
         getWindow().setStatusBarColor(BG);
