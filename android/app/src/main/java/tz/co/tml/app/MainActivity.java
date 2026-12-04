@@ -82,8 +82,35 @@ public class MainActivity extends Activity {
 
         buildHome();
         loadHome();
+        sendInstallHeartbeat();
         checkForAppUpdate();
     }
+
+    private String getInstallId() {
+        SharedPreferences prefs = getSharedPreferences(PREF, MODE_PRIVATE);
+        String id = prefs.getString("install_id", "");
+        if (id.isEmpty()) {
+            id = java.util.UUID.randomUUID().toString();
+            prefs.edit().putString("install_id", id).apply();
+        }
+        return id;
+    }
+
+    private void sendInstallHeartbeat() {
+        try {
+            JSONObject body = new JSONObject();
+            body.put("install_id", getInstallId());
+            body.put("app_version", BuildConfig.VERSION_NAME);
+            request("/app/heartbeat", "POST", body, false, result -> {});
+        } catch (Exception ignored) {}
+    }
+
+    private final Runnable heartbeatRunnable = new Runnable() {
+        @Override public void run() {
+            sendInstallHeartbeat();
+            updateHandler.postDelayed(this, 120000);
+        }
+    };
 
     private TextView text(String value, int size, int color) {
         TextView t = new TextView(this);
@@ -908,10 +935,19 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        sendInstallHeartbeat();
+        updateHandler.removeCallbacks(heartbeatRunnable);
+        updateHandler.postDelayed(heartbeatRunnable, 120000);
         if (pendingInstallUri != null &&
             (Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls())) {
             installDownloadedUpdate();
         }
+    }
+
+    @Override
+    protected void onPause() {
+        updateHandler.removeCallbacks(heartbeatRunnable);
+        super.onPause();
     }
 
     private void toast(String value) {
