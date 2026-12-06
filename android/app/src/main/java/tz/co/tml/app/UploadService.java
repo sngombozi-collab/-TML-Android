@@ -112,7 +112,7 @@ public class UploadService extends Service {
         long fileSize = getFileSize(uri);
 
         HttpURLConnection connection = (HttpURLConnection)
-            new URL("https://bujura-stream-test.onrender.com/api/admin/add-movie")
+            new URL("https://web-production-9d565a68.up.railway.app/api/admin/add-movie")
                 .openConnection();
 
         connection.setRequestMethod("POST");
