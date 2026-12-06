@@ -17,6 +17,7 @@ import android.graphics.Typeface;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
+import android.widget.FrameLayout;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.webkit.WebChromeClient;
@@ -48,6 +49,10 @@ public class MainActivity extends Activity {
     private String role = "guest";
 
     private LinearLayout root, content, nav;
+    private FrameLayout appFrame, splashLayer;
+    private LinearLayout splashRetryPanel;
+    private final Handler splashHandler = new Handler(Looper.getMainLooper());
+    private final Runnable splashTimeout = () -> showSplashRetry();
     private ScrollView pageScroll;
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
@@ -177,7 +182,36 @@ public class MainActivity extends Activity {
         // Hide native bottom navigation; keep the full screen for page content.
         nav.setVisibility(View.GONE);
 
-        setContentView(root);
+        appFrame = new FrameLayout(this);
+        appFrame.addView(root, new FrameLayout.LayoutParams(-1, -1));
+        splashLayer = new FrameLayout(this);
+        splashLayer.setBackgroundColor(Color.BLACK);
+        splashLayer.addView(new SplashView(this), new FrameLayout.LayoutParams(-1, -1));
+
+        splashRetryPanel = new LinearLayout(this);
+        splashRetryPanel.setOrientation(LinearLayout.VERTICAL);
+        splashRetryPanel.setGravity(Gravity.CENTER);
+        splashRetryPanel.setPadding(24, 12, 24, 24);
+        TextView retryMessage = text("Bado tunaunganisha na BUJURA. Hakikisha intaneti kisha jaribu tena.", 14, Color.WHITE);
+        retryMessage.setGravity(Gravity.CENTER);
+        Button retryButton = button("JARIBU TENA", () -> {
+            splashRetryPanel.setVisibility(View.GONE);
+            if (webView != null) webView.reload();
+            else loadHome();
+            splashHandler.removeCallbacks(splashTimeout);
+            splashHandler.postDelayed(splashTimeout, 25000);
+        });
+        retryButton.setTextColor(Color.BLACK);
+        retryButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(225, 177, 65)));
+        splashRetryPanel.addView(retryMessage);
+        splashRetryPanel.addView(retryButton);
+        splashRetryPanel.setVisibility(View.GONE);
+        FrameLayout.LayoutParams retryParams = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        splashLayer.addView(splashRetryPanel, retryParams);
+        appFrame.addView(splashLayer, new FrameLayout.LayoutParams(-1, -1));
+        setContentView(appFrame);
+        splashHandler.postDelayed(splashTimeout, 25000);
+
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BLUE);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -190,6 +224,22 @@ public class MainActivity extends Activity {
             return insets;
         });
         root.requestApplyInsets();
+    }
+
+    private void hideSplash() {
+        splashHandler.removeCallbacks(splashTimeout);
+        if (splashLayer != null) {
+            splashLayer.animate().alpha(0f).setDuration(450).withEndAction(() -> {
+                if (appFrame != null && splashLayer != null) appFrame.removeView(splashLayer);
+                splashLayer = null;
+            }).start();
+        }
+    }
+
+    private void showSplashRetry() {
+        if (splashLayer != null && splashRetryPanel != null) {
+            splashRetryPanel.setVisibility(View.VISIBLE);
+        }
     }
 
     private void ensureNativeContent() {
@@ -356,6 +406,7 @@ public class MainActivity extends Activity {
             webView.setWebViewClient(new WebViewClient() {
                 @Override public void onPageFinished(WebView view, String url) {
                     super.onPageFinished(view, url);
+                    hideSplash();
                     String css = "(function(){var s=document.createElement('style');s.innerHTML='html,body{width:100%!important;max-width:100%!important;min-height:100%!important;overflow-x:hidden!important;overflow-y:auto!important}body{box-sizing:border-box!important}*{box-sizing:border-box}';if(location.pathname.indexOf('/admin')===0){s.innerHTML+=' .container,.container-fluid,.admin-container,.main-content,.content,.page-container{width:100%!important;max-width:none!important;margin-left:0!important;margin-right:0!important}';}document.head.appendChild(s);})();";
                     view.evaluateJavascript(css, null);
                     updateNavigationButtons();
