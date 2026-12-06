@@ -40,7 +40,7 @@ public class MainActivity extends Activity {
     }
 
     private static final String API =
-        "https://bujura-stream-test.onrender.com/api";
+        "https://web-production-9d565a68.up.railway.app/api";
 
     private static final String PREF = "bujura_native";
     private String token = "";
@@ -100,7 +100,7 @@ public class MainActivity extends Activity {
         try {
             JSONObject body = new JSONObject();
             body.put("install_id", getInstallId());
-            body.put("app_version", "1.0.0.1");
+            body.put("app_version", "1.0.0.2");
             request("/app/heartbeat", "POST", body, false, result -> {});
         } catch (Exception ignored) {}
     }
@@ -407,7 +407,7 @@ public class MainActivity extends Activity {
                 }
             });
 
-            webView.loadUrl("https://bujura-stream-test.onrender.com");
+            webView.loadUrl("https://web-production-9d565a68.up.railway.app");
         }
 
         if (webView.getParent() != null) {
