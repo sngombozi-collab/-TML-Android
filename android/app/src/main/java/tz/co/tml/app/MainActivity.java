@@ -840,14 +840,23 @@ public class MainActivity extends Activity {
         if (dialog == null) return;
         if (dialog.getWindow() != null)
             dialog.getWindow().setBackgroundDrawable(new ColorDrawable(PANEL));
-        dialog.setOnShowListener(v -> {
-            if (dialog.getWindow() != null)
-                dialog.getWindow().setBackgroundDrawable(new ColorDrawable(PANEL));
-            if (dialog.getButton(AlertDialog.BUTTON_POSITIVE) != null)
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(GOLD);
-            if (dialog.getButton(AlertDialog.BUTTON_NEGATIVE) != null)
-                dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(CYAN);
-        });
+        TextView titleView = dialog.findViewById(getResources().getIdentifier(
+            "alertTitle", "id", "android"));
+        TextView messageView = dialog.findViewById(android.R.id.message);
+        if (titleView != null) titleView.setTextColor(GOLD);
+        if (messageView != null) messageView.setTextColor(WHITE);
+        if (dialog.getButton(AlertDialog.BUTTON_POSITIVE) != null)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(GOLD);
+        if (dialog.getButton(AlertDialog.BUTTON_NEGATIVE) != null)
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(CYAN);
+        ListView list = dialog.getListView();
+        if (list != null) {
+            list.setBackgroundColor(PANEL);
+            for (int i = 0; i < list.getChildCount(); i++) {
+                View child = list.getChildAt(i);
+                if (child instanceof TextView) ((TextView) child).setTextColor(WHITE);
+            }
+        }
     }
 
     private void tintDownloadButton(Button target, int color) {
