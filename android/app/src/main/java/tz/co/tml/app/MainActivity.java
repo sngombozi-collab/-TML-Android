@@ -434,6 +434,23 @@ public class MainActivity extends Activity {
                 } catch (Exception e) { toast("Download imeshindwa: " + e.getMessage()); }
             });
             webView.setWebViewClient(new WebViewClient() {
+                // Intercept the website's movie download route before WebView follows
+                // its redirect to a storage URL. Otherwise DownloadListener may only
+                // see the final file URL and start DownloadManager without the picker.
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
+                    if (request != null && request.isForMainFrame()
+                            && interceptMovieDownload(request.getUrl().toString())) {
+                        return true;
+                    }
+                    return false;
+                }
+
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                    return interceptMovieDownload(url);
+                }
+
                 @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                     super.onPageStarted(view, url, favicon);
                     homeLoadFailed = false;
@@ -602,6 +619,25 @@ public class MainActivity extends Activity {
             return String.format(java.util.Locale.US, "%.2f GB", bytes / (1024d * 1024d * 1024d));
         }
         return String.format(java.util.Locale.US, "%.1f MB", bytes / (1024d * 1024d));
+    }
+
+    private boolean interceptMovieDownload(String address) {
+        try {
+            Uri parsed = Uri.parse(address);
+            String path = parsed.getPath() == null ? "" : parsed.getPath();
+            java.util.regex.Matcher matcher =
+                java.util.regex.Pattern.compile("^/download/(\\d+)/?$").matcher(path);
+            if (!matcher.matches()) return false;
+            int movieId = Integer.parseInt(matcher.group(1));
+            String title = parsed.getQueryParameter("title");
+            if (title == null || title.trim().isEmpty()) {
+                title = "Movie " + movieId;
+            }
+            showMovieDownloadQualities(movieId, title);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private void showMovieDownloadQualities(int movieId, String title) {
