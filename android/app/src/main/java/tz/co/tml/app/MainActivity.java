@@ -92,6 +92,7 @@ public class MainActivity extends Activity {
 
         buildHome();
         loadHome();
+        if (!token.isEmpty()) syncWebSession();
         sendInstallHeartbeat();
         checkForAppUpdate();
     }
@@ -369,6 +370,45 @@ public class MainActivity extends Activity {
         });
     }
 
+
+    private void syncWebSession() {
+        if (token == null || token.isEmpty()) return;
+        executor.execute(() -> {
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL(API + "/web-session");
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("POST");
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(20000);
+                conn.setRequestProperty("Accept", "application/json");
+                conn.setRequestProperty("Authorization", "Bearer " + token);
+                int status = conn.getResponseCode();
+                if (status == 200) {
+                    String setCookie = conn.getHeaderField("Set-Cookie");
+                    if (setCookie != null && setCookie.contains("=")) {
+                        String cookie = setCookie.split(";", 2)[0];
+                        CookieManager manager = CookieManager.getInstance();
+                        manager.setAcceptCookie(true);
+                        manager.setCookie("https://web-production-9d565a68.up.railway.app", cookie);
+                        manager.flush();
+                    }
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        });
+    }
+
+    private void clearWebSessionCookie() {
+        try {
+            CookieManager manager = CookieManager.getInstance();
+            manager.setCookie("https://web-production-9d565a68.up.railway.app",
+                "session=; Max-Age=0; Path=/; Secure; HttpOnly");
+            manager.flush();
+        } catch (Exception ignored) {}
+    }
 
     private void loadHome() {
         navigatePage("home");
@@ -945,6 +985,7 @@ public class MainActivity extends Activity {
                 role = "guest";
                 getSharedPreferences(PREF, MODE_PRIVATE)
                     .edit().clear().apply();
+                clearWebSessionCookie();
                 showAccount();
             }));
         } else {
@@ -1101,6 +1142,7 @@ public class MainActivity extends Activity {
                                 .putString("role", role)
                                 .apply();
 
+                            syncWebSession();
                             showAccount();
                             toast("Login successful");
                         }
