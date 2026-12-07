@@ -480,7 +480,8 @@ public class MainActivity extends Activity {
                     String cookie = CookieManager.getInstance().getCookie(url);
                     if (cookie != null) download.addRequestHeader("Cookie", cookie);
                     if (userAgent != null) download.addRequestHeader("User-Agent", userAgent);
-                    manager.enqueue(download);
+                    activeMovieDownloadId = manager.enqueue(download);
+                    showMovieDownloadProgress(fileName);
                     toast("Download imeanza: " + fileName);
                 } catch (Exception e) { toast("Download imeshindwa: " + e.getMessage()); }
             });
@@ -679,6 +680,13 @@ public class MainActivity extends Activity {
             java.util.regex.Matcher matcher =
                 java.util.regex.Pattern.compile("^/download/(\\d+)/?$").matcher(path);
             if (!matcher.matches()) return false;
+
+            // If the user signed in through the website inside WebView, let the
+            // website's session cookie handle its own quality picker and download.
+            // Native API requests use Bearer tokens and cannot authenticate with
+            // a website-only session cookie.
+            if (token == null || token.isEmpty()) return false;
+
             int movieId = Integer.parseInt(matcher.group(1));
             String title = parsed.getQueryParameter("title");
             if (title == null || title.trim().isEmpty()) {
