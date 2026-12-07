@@ -396,6 +396,26 @@ public class MainActivity extends Activity {
             webView.setHorizontalScrollBarEnabled(false);
             webView.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
             webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, size) -> {
+                // Route movie-page downloads through the manual quality picker.
+                // The website link is /download/<movie_id>; direct DownloadManager
+                // handling here would otherwise skip the quality selection dialog.
+                try {
+                    android.net.Uri parsedDownloadUri = android.net.Uri.parse(url);
+                    java.util.regex.Matcher movieDownloadMatcher =
+                        java.util.regex.Pattern.compile("^/download/(\\d+)/?$")
+                            .matcher(parsedDownloadUri.getPath() == null ? "" : parsedDownloadUri.getPath());
+                    if (movieDownloadMatcher.matches()) {
+                        int movieId = Integer.parseInt(movieDownloadMatcher.group(1));
+                        String movieTitle = URLUtil.guessFileName(url, contentDisposition, mimeType);
+                        if (movieTitle != null && movieTitle.toLowerCase(java.util.Locale.ROOT).endsWith(".mp4")) {
+                            movieTitle = movieTitle.substring(0, movieTitle.length() - 4);
+                        }
+                        showMovieDownloadQualities(movieId, movieTitle == null ? "Movie" : movieTitle);
+                        return;
+                    }
+                } catch (Exception ignored) {
+                    // Preserve the existing direct-download fallback for other links.
+                }
                 try {
                     DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
                     String fileName = URLUtil.guessFileName(url, contentDisposition, mimeType);
