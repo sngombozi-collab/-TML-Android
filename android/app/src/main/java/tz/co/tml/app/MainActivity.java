@@ -854,9 +854,11 @@ public class MainActivity extends Activity {
         if (movieDownloadDialog != null && movieDownloadDialog.isShowing()) {
             movieDownloadDialog.setMessage(message);
             movieDownloadDialog.setCancelable(true);
-            movieDownloadDialog.setButton(AlertDialog.BUTTON_POSITIVE, "Sawa",
-                (dialog, which) -> dialog.dismiss());
-            movieDownloadDialog.getButton(AlertDialog.BUTTON_POSITIVE).setVisibility(View.VISIBLE);
+            Button closeButton = movieDownloadDialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+            if (closeButton != null) {
+                closeButton.setText("Sawa");
+                closeButton.setOnClickListener(v -> movieDownloadDialog.dismiss());
+            }
         } else {
             toast(message);
         }
@@ -1510,6 +1512,10 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        movieDownloadHandler.removeCallbacks(movieDownloadPoll);
+        if (movieDownloadDialog != null && movieDownloadDialog.isShowing()) {
+            movieDownloadDialog.dismiss();
+        }
         if (webView != null) {
             webView.stopLoading();
             webView.destroy();
