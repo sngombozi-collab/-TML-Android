@@ -130,7 +130,7 @@ public class MainActivity extends Activity {
         try {
             JSONObject body = new JSONObject();
             body.put("install_id", getInstallId());
-            body.put("app_version", "1.0.0.5");
+            body.put("app_version", "1.0.0.6");
             request("/app/heartbeat", "POST", body, false, result -> {});
         } catch (Exception ignored) {}
     }
