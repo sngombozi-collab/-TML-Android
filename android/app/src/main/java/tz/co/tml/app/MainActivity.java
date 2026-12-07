@@ -392,6 +392,11 @@ public class MainActivity extends Activity {
                         manager.setAcceptCookie(true);
                         manager.setCookie("https://web-production-9d565a68.up.railway.app", cookie);
                         manager.flush();
+                        runOnUiThread(() -> {
+                            if (webView != null && "home".equals(currentPage)) {
+                                webView.reload();
+                            }
+                        });
                     }
                 }
             } catch (Exception ignored) {
