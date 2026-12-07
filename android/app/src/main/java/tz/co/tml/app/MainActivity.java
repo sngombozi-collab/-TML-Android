@@ -71,6 +71,14 @@ public class MainActivity extends Activity {
     private long pendingUpdateDownloadId = -1;
     private Uri pendingInstallUri;
     private final Handler updateHandler = new Handler(Looper.getMainLooper());
+    private long activeMovieDownloadId = -1;
+    private AlertDialog movieDownloadDialog;
+    private TextView movieDownloadStatus;
+    private ProgressBar movieDownloadProgress;
+    private final Handler movieDownloadHandler = new Handler(Looper.getMainLooper());
+    private final Runnable movieDownloadPoll = new Runnable() {
+        @Override public void run() { refreshMovieDownloadProgress(); }
+    };
     private final ExecutorService executor =
         Executors.newSingleThreadExecutor();
 
@@ -319,20 +327,18 @@ public class MainActivity extends Activity {
                 conn.setReadTimeout(30000);
                 conn.setRequestProperty("Accept", "application/json");
 
-                if (body != null) {
-                    conn.setDoOutput(true);
-                    conn.setRequestProperty(
-                        "Content-Type", "application/json"
-                    );
-                    OutputStream os = conn.getOutputStream();
-                    os.write(body.toString().getBytes("UTF-8"));
-                    os.close();
+                // Set authentication headers BEFORE opening the request body.
+                // HttpURLConnection may commit headers when getOutputStream() is called.
+                if (authenticated && !token.isEmpty()) {
+                    conn.setRequestProperty("Authorization", "Bearer " + token);
                 }
 
-                if (authenticated && !token.isEmpty()) {
-                    conn.setRequestProperty(
-                        "Authorization", "Bearer " + token
-                    );
+                if (body != null) {
+                    conn.setDoOutput(true);
+                    conn.setRequestProperty("Content-Type", "application/json");
+                    try (OutputStream os = conn.getOutputStream()) {
+                        os.write(body.toString().getBytes("UTF-8"));
+                    }
                 }
 
                 int status = conn.getResponseCode();
@@ -755,12 +761,105 @@ public class MainActivity extends Activity {
                     Environment.DIRECTORY_DOWNLOADS, filename);
                 download.setAllowedOverMetered(true);
                 download.setAllowedOverRoaming(true);
-                manager.enqueue(download);
+                activeMovieDownloadId = manager.enqueue(download);
+                showMovieDownloadProgress(filename);
                 toast("Download imeanza: " + quality.toUpperCase());
             } catch (Exception e) {
                 toast("Download imeshindwa: " + e.getMessage());
             }
         });
+    }
+
+    private void showMovieDownloadProgress(String filename) {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(24, 12, 24, 8);
+        movieDownloadStatus = text("Inaandaa upakuaji...", 14, WHITE);
+        panel.addView(movieDownloadStatus);
+        movieDownloadProgress = new ProgressBar(this, null,
+            android.R.attr.progressBarStyleHorizontal);
+        movieDownloadProgress.setMax(100);
+        panel.addView(movieDownloadProgress,
+            new LinearLayout.LayoutParams(-1, 18));
+        movieDownloadDialog = new AlertDialog.Builder(this)
+            .setTitle("BUJURA • Download")
+            .setMessage(filename)
+            .setView(panel)
+            .setNegativeButton("Ficha", (dialog, which) -> {})
+            .setCancelable(false)
+            .create();
+        movieDownloadDialog.show();
+        movieDownloadDialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+            .setOnClickListener(v -> {
+                movieDownloadHandler.removeCallbacks(movieDownloadPoll);
+                if (movieDownloadDialog != null) movieDownloadDialog.dismiss();
+                movieDownloadDialog = null;
+            });
+        movieDownloadHandler.removeCallbacks(movieDownloadPoll);
+        movieDownloadHandler.post(movieDownloadPoll);
+    }
+
+    private void refreshMovieDownloadProgress() {
+        if (activeMovieDownloadId < 0) return;
+        try {
+            DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            DownloadManager.Query query = new DownloadManager.Query()
+                .setFilterById(activeMovieDownloadId);
+            try (Cursor cursor = manager.query(query)) {
+                if (cursor == null || !cursor.moveToFirst()) {
+                    finishMovieDownloadProgress("Hali ya download haipatikani.");
+                    return;
+                }
+                int status = cursor.getInt(cursor.getColumnIndexOrThrow(
+                    DownloadManager.COLUMN_STATUS));
+                long downloaded = cursor.getLong(cursor.getColumnIndexOrThrow(
+                    DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
+                long total = cursor.getLong(cursor.getColumnIndexOrThrow(
+                    DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+                if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                    finishMovieDownloadProgress("Download imekamilika kikamilifu.");
+                    return;
+                }
+                if (status == DownloadManager.STATUS_FAILED) {
+                    int reason = cursor.getInt(cursor.getColumnIndexOrThrow(
+                        DownloadManager.COLUMN_REASON));
+                    finishMovieDownloadProgress("Download imeshindwa. Jaribu tena. (" + reason + ")");
+                    return;
+                }
+                if (movieDownloadProgress != null && movieDownloadStatus != null) {
+                    if (total > 0) {
+                        int percent = (int) Math.min(100, (downloaded * 100L) / total);
+                        movieDownloadProgress.setIndeterminate(false);
+                        movieDownloadProgress.setProgress(percent);
+                        movieDownloadStatus.setText(percent + "%  •  "
+                            + formatDownloadSize(downloaded) + " / "
+                            + formatDownloadSize(total));
+                    } else {
+                        movieDownloadProgress.setIndeterminate(true);
+                        movieDownloadStatus.setText(formatDownloadSize(downloaded)
+                            + " imepakuliwa...");
+                    }
+                }
+            }
+        } catch (Exception e) {
+            finishMovieDownloadProgress("Imeshindikana kusoma progress ya download.");
+            return;
+        }
+        movieDownloadHandler.postDelayed(movieDownloadPoll, 700);
+    }
+
+    private void finishMovieDownloadProgress(String message) {
+        activeMovieDownloadId = -1;
+        movieDownloadHandler.removeCallbacks(movieDownloadPoll);
+        if (movieDownloadDialog != null && movieDownloadDialog.isShowing()) {
+            movieDownloadDialog.setMessage(message);
+            movieDownloadDialog.setCancelable(true);
+            movieDownloadDialog.setButton(AlertDialog.BUTTON_POSITIVE, "Sawa",
+                (dialog, which) -> dialog.dismiss());
+            movieDownloadDialog.getButton(AlertDialog.BUTTON_POSITIVE).setVisibility(View.VISIBLE);
+        } else {
+            toast(message);
+        }
     }
 
     private void loadSeries() {
