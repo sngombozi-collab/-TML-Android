@@ -73,8 +73,18 @@ public class MainActivity extends Activity {
     private final Handler updateHandler = new Handler(Looper.getMainLooper());
     private long activeMovieDownloadId = -1;
     private AlertDialog movieDownloadDialog;
-    private TextView movieDownloadStatus;
+    private TextView movieDownloadStatus, movieDownloadSpeed;
     private ProgressBar movieDownloadProgress;
+    private Button moviePauseButton, movieResumeButton, movieCancelButton;
+    private boolean downloadReceiverRegistered = false;
+    private final android.content.BroadcastReceiver downloadReceiver =
+        new android.content.BroadcastReceiver() {
+            @Override public void onReceive(android.content.Context context, Intent intent) {
+                if (DownloadService.ACTION_PROGRESS.equals(intent.getAction())) {
+                    updateDownloadProgress(intent);
+                }
+            }
+        };
     private final Handler movieDownloadHandler = new Handler(Looper.getMainLooper());
     private final Runnable movieDownloadPoll = new Runnable() {
         @Override public void run() { refreshMovieDownloadProgress(); }
@@ -97,6 +107,7 @@ public class MainActivity extends Activity {
         token = p.getString("token", "");
         username = p.getString("username", "");
         role = p.getString("role", "guest");
+        registerDownloadReceiver();
 
         buildHome();
         loadHome();
@@ -329,8 +340,17 @@ public class MainActivity extends Activity {
 
                 // Set authentication headers BEFORE opening the request body.
                 // HttpURLConnection may commit headers when getOutputStream() is called.
-                if (authenticated && !token.isEmpty()) {
-                    conn.setRequestProperty("Authorization", "Bearer " + token);
+                if (authenticated) {
+                    if (token != null && !token.isEmpty()) {
+                        conn.setRequestProperty("Authorization", "Bearer " + token);
+                    }
+                    // Also send the WebView session so Browser Login and Native Login
+                    // can both authorize the same download-options/download API.
+                    String webCookie = CookieManager.getInstance().getCookie(
+                        "https://web-production-9d565a68.up.railway.app");
+                    if (webCookie != null && !webCookie.isEmpty()) {
+                        conn.setRequestProperty("Cookie", webCookie);
+                    }
                 }
 
                 if (body != null) {
@@ -480,8 +500,8 @@ public class MainActivity extends Activity {
                     String cookie = CookieManager.getInstance().getCookie(url);
                     if (cookie != null) download.addRequestHeader("Cookie", cookie);
                     if (userAgent != null) download.addRequestHeader("User-Agent", userAgent);
-                    activeMovieDownloadId = manager.enqueue(download);
-                    showMovieDownloadProgress(fileName);
+                    startControlledDownload(url, fileName,
+                        CookieManager.getInstance().getCookie(url), userAgent);
                     toast("Download imeanza: " + fileName);
                 } catch (Exception e) { toast("Download imeshindwa: " + e.getMessage()); }
             });
@@ -681,12 +701,8 @@ public class MainActivity extends Activity {
                 java.util.regex.Pattern.compile("^/download/(\\d+)/?$").matcher(path);
             if (!matcher.matches()) return false;
 
-            // If the user signed in through the website inside WebView, let the
-            // website's session cookie handle its own quality picker and download.
-            // Native API requests use Bearer tokens and cannot authenticate with
-            // a website-only session cookie.
-            if (token == null || token.isEmpty()) return false;
-
+            // Route website clicks through the same native quality picker. The
+            // authenticated API request carries both Bearer token and WebView cookie.
             int movieId = Integer.parseInt(matcher.group(1));
             String title = parsed.getQueryParameter("title");
             if (title == null || title.trim().isEmpty()) {
@@ -700,8 +716,10 @@ public class MainActivity extends Activity {
     }
 
     private void showMovieDownloadQualities(int movieId, String title) {
-        if (token.isEmpty()) {
-            toast("Ingia kwanza ili kupakua movie.");
+        String webCookie = CookieManager.getInstance().getCookie(
+            "https://web-production-9d565a68.up.railway.app");
+        if ((token == null || token.isEmpty()) && (webCookie == null || webCookie.isEmpty())) {
+            toast("Ingia kwanza kwenye Native au Browser Login ili kupakua.");
             return;
         }
         if (movieId <= 0) {
@@ -758,19 +776,7 @@ public class MainActivity extends Activity {
                 return;
             }
             try {
-                DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
-                DownloadManager.Request download = new DownloadManager.Request(Uri.parse(url));
-                download.setTitle(filename);
-                download.setDescription("BUJURA PLUS 2026 • " + quality.toUpperCase()
-                    + " • " + formatDownloadSize(data.optLong("size_bytes", 0)));
-                download.setNotificationVisibility(
-                    DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-                download.setDestinationInExternalPublicDir(
-                    Environment.DIRECTORY_DOWNLOADS, filename);
-                download.setAllowedOverMetered(true);
-                download.setAllowedOverRoaming(true);
-                activeMovieDownloadId = manager.enqueue(download);
-                showMovieDownloadProgress(filename);
+                startControlledDownload(url, filename, null, null);
                 toast("Download imeanza: " + quality.toUpperCase());
             } catch (Exception e) {
                 toast("Download imeshindwa: " + e.getMessage());
@@ -778,97 +784,116 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void registerDownloadReceiver() {
+        if (downloadReceiverRegistered) return;
+        android.content.IntentFilter filter =
+            new android.content.IntentFilter(DownloadService.ACTION_PROGRESS);
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(downloadReceiver, filter, android.content.Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(downloadReceiver, filter);
+        }
+        downloadReceiverRegistered = true;
+    }
+
+    private void startControlledDownload(String url, String filename, String cookie, String userAgent) {
+        Intent service = new Intent(this, DownloadService.class);
+        service.setAction(DownloadService.ACTION_START);
+        service.putExtra(DownloadService.EXTRA_URL, url);
+        service.putExtra(DownloadService.EXTRA_FILENAME, filename);
+        service.putExtra(DownloadService.EXTRA_COOKIE, cookie);
+        service.putExtra(DownloadService.EXTRA_USER_AGENT, userAgent);
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(service);
+        else startService(service);
+        showMovieDownloadProgress(filename);
+    }
+
+    private void sendDownloadAction(String action) {
+        Intent service = new Intent(this, DownloadService.class);
+        service.setAction(action);
+        startService(service);
+    }
+
     private void showMovieDownloadProgress(String filename) {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(24, 12, 24, 8);
-        movieDownloadStatus = text("Inaandaa upakuaji...", 14, WHITE);
+        panel.setPadding(20, 8, 20, 12);
+        movieDownloadStatus = text("0.0 MB / Inasubiri...", 14, WHITE);
         panel.addView(movieDownloadStatus);
         movieDownloadProgress = new ProgressBar(this, null,
             android.R.attr.progressBarStyleHorizontal);
         movieDownloadProgress.setMax(100);
         panel.addView(movieDownloadProgress,
-            new LinearLayout.LayoutParams(-1, 18));
+            new LinearLayout.LayoutParams(-1, 20));
+        movieDownloadSpeed = text("Kasi: 0 MB/s", 13, Color.LTGRAY);
+        panel.addView(movieDownloadSpeed);
+
+        LinearLayout controls = new LinearLayout(this);
+        controls.setOrientation(LinearLayout.HORIZONTAL);
+        controls.setGravity(Gravity.CENTER);
+        moviePauseButton = button("Pause", () -> sendDownloadAction(DownloadService.ACTION_PAUSE));
+        movieResumeButton = button("Resume", () -> sendDownloadAction(DownloadService.ACTION_RESUME));
+        movieCancelButton = button("Cancel", () -> sendDownloadAction(DownloadService.ACTION_CANCEL));
+        controls.addView(moviePauseButton, new LinearLayout.LayoutParams(0, 48, 1));
+        controls.addView(movieResumeButton, new LinearLayout.LayoutParams(0, 48, 1));
+        controls.addView(movieCancelButton, new LinearLayout.LayoutParams(0, 48, 1));
+        panel.addView(controls);
+
         movieDownloadDialog = new AlertDialog.Builder(this)
             .setTitle("BUJURA • Download")
             .setMessage(filename)
             .setView(panel)
-            .setNegativeButton("Ficha", (dialog, which) -> {})
             .setCancelable(false)
             .create();
         movieDownloadDialog.show();
-        movieDownloadDialog.getButton(AlertDialog.BUTTON_NEGATIVE)
-            .setOnClickListener(v -> {
-                movieDownloadHandler.removeCallbacks(movieDownloadPoll);
-                if (movieDownloadDialog != null) movieDownloadDialog.dismiss();
-                movieDownloadDialog = null;
-            });
-        movieDownloadHandler.removeCallbacks(movieDownloadPoll);
-        movieDownloadHandler.post(movieDownloadPoll);
     }
 
-    private void refreshMovieDownloadProgress() {
-        if (activeMovieDownloadId < 0) return;
-        try {
-            DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
-            DownloadManager.Query query = new DownloadManager.Query()
-                .setFilterById(activeMovieDownloadId);
-            try (Cursor cursor = manager.query(query)) {
-                if (cursor == null || !cursor.moveToFirst()) {
-                    finishMovieDownloadProgress("Hali ya download haipatikani.");
-                    return;
+    private void updateDownloadProgress(Intent event) {
+        if (movieDownloadDialog == null || !movieDownloadDialog.isShowing()) return;
+        String state = event.getStringExtra(DownloadService.EXTRA_STATE);
+        long downloaded = event.getLongExtra(DownloadService.EXTRA_DOWNLOADED, 0);
+        long total = event.getLongExtra(DownloadService.EXTRA_TOTAL, -1);
+        long speed = event.getLongExtra(DownloadService.EXTRA_SPEED, 0);
+        String message = event.getStringExtra(DownloadService.EXTRA_MESSAGE);
+        if (movieDownloadStatus != null) {
+            if (total > 0) {
+                int percent = (int)Math.min(100, downloaded * 100L / total);
+                movieDownloadStatus.setText(formatDownloadSize(downloaded) + " / "
+                    + formatDownloadSize(total) + "  •  " + percent + "%");
+                if (movieDownloadProgress != null) {
+                    movieDownloadProgress.setIndeterminate(false);
+                    movieDownloadProgress.setProgress(percent);
                 }
-                int status = cursor.getInt(cursor.getColumnIndexOrThrow(
-                    DownloadManager.COLUMN_STATUS));
-                long downloaded = cursor.getLong(cursor.getColumnIndexOrThrow(
-                    DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
-                long total = cursor.getLong(cursor.getColumnIndexOrThrow(
-                    DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
-                if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                    finishMovieDownloadProgress("Download imekamilika kikamilifu.");
-                    return;
-                }
-                if (status == DownloadManager.STATUS_FAILED) {
-                    int reason = cursor.getInt(cursor.getColumnIndexOrThrow(
-                        DownloadManager.COLUMN_REASON));
-                    finishMovieDownloadProgress("Download imeshindwa. Jaribu tena. (" + reason + ")");
-                    return;
-                }
-                if (movieDownloadProgress != null && movieDownloadStatus != null) {
-                    if (total > 0) {
-                        int percent = (int) Math.min(100, (downloaded * 100L) / total);
-                        movieDownloadProgress.setIndeterminate(false);
-                        movieDownloadProgress.setProgress(percent);
-                        movieDownloadStatus.setText(percent + "%  •  "
-                            + formatDownloadSize(downloaded) + " / "
-                            + formatDownloadSize(total));
-                    } else {
-                        movieDownloadProgress.setIndeterminate(true);
-                        movieDownloadStatus.setText(formatDownloadSize(downloaded)
-                            + " imepakuliwa...");
-                    }
-                }
+            } else {
+                movieDownloadStatus.setText(formatDownloadSize(downloaded) + " / Inapakuliwa");
+                if (movieDownloadProgress != null) movieDownloadProgress.setIndeterminate(true);
             }
-        } catch (Exception e) {
-            finishMovieDownloadProgress("Imeshindikana kusoma progress ya download.");
-            return;
         }
-        movieDownloadHandler.postDelayed(movieDownloadPoll, 700);
-    }
-
-    private void finishMovieDownloadProgress(String message) {
-        activeMovieDownloadId = -1;
-        movieDownloadHandler.removeCallbacks(movieDownloadPoll);
-        if (movieDownloadDialog != null && movieDownloadDialog.isShowing()) {
-            movieDownloadDialog.setMessage(message);
-            movieDownloadDialog.setCancelable(true);
-            Button closeButton = movieDownloadDialog.getButton(AlertDialog.BUTTON_NEGATIVE);
-            if (closeButton != null) {
-                closeButton.setText("Sawa");
-                closeButton.setOnClickListener(v -> movieDownloadDialog.dismiss());
+        if (movieDownloadSpeed != null) {
+            movieDownloadSpeed.setText("Kasi: " + String.format(java.util.Locale.US,
+                "%.2f MB/s", speed / 1048576d));
+        }
+        if ("paused".equals(state)) {
+            if (moviePauseButton != null) moviePauseButton.setEnabled(false);
+            if (movieResumeButton != null) movieResumeButton.setEnabled(true);
+            if (movieDownloadSpeed != null) movieDownloadSpeed.setText("IMESITISHWA • " + message);
+        } else if ("running".equals(state)) {
+            if (moviePauseButton != null) moviePauseButton.setEnabled(true);
+            if (movieResumeButton != null) movieResumeButton.setEnabled(false);
+        } else if ("complete".equals(state) || "cancelled".equals(state) || "error".equals(state)) {
+            if (moviePauseButton != null) moviePauseButton.setVisibility(View.GONE);
+            if (movieResumeButton != null) movieResumeButton.setVisibility(View.GONE);
+            if (movieCancelButton != null) {
+                movieCancelButton.setText("Funga");
+                movieCancelButton.setOnClickListener(v -> {
+                    if (movieDownloadDialog != null) movieDownloadDialog.dismiss();
+                    movieDownloadDialog = null;
+                });
             }
-        } else {
-            toast(message);
+            if (movieDownloadSpeed != null) movieDownloadSpeed.setText(message == null ? state : message);
+            if ("complete".equals(state)) {
+                if (movieDownloadProgress != null) movieDownloadProgress.setProgress(100);
+            }
         }
     }
 
@@ -1520,6 +1545,10 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (downloadReceiverRegistered) {
+            try { unregisterReceiver(downloadReceiver); } catch (Exception ignored) {}
+            downloadReceiverRegistered = false;
+        }
         movieDownloadHandler.removeCallbacks(movieDownloadPoll);
         if (movieDownloadDialog != null && movieDownloadDialog.isShowing()) {
             movieDownloadDialog.dismiss();
