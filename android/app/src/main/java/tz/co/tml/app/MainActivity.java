@@ -406,6 +406,69 @@ public class MainActivity extends Activity {
         });
     }
 
+    // Exchange the WebView's existing website session for a Native API token.
+    // This covers users who sign in on the website inside the app instead of
+    // using the separate native login dialog.
+    private void exchangeWebSessionToken(Runnable onSuccess) {
+        String webCookie = CookieManager.getInstance().getCookie(
+            "https://web-production-9d565a68.up.railway.app"
+        );
+        if (webCookie == null || webCookie.trim().isEmpty()) {
+            toast("Ingia kwanza ili kupakua movie.");
+            return;
+        }
+        executor.execute(() -> {
+            HttpURLConnection conn = null;
+            JSONObject result = new JSONObject();
+            int status = 0;
+            try {
+                URL url = new URL(API + "/session-token");
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("POST");
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(20000);
+                conn.setRequestProperty("Accept", "application/json");
+                conn.setRequestProperty("Cookie", webCookie);
+                status = conn.getResponseCode();
+                InputStream stream = status >= 400
+                    ? conn.getErrorStream() : conn.getInputStream();
+                if (stream != null) {
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    byte[] buffer = new byte[4096];
+                    int count;
+                    while ((count = stream.read(buffer)) != -1) out.write(buffer, 0, count);
+                    stream.close();
+                    result = new JSONObject(out.toString("UTF-8"));
+                }
+            } catch (Exception e) {
+                try { result.put("message", "Session check failed: " + e.getMessage()); }
+                catch (Exception ignored) {}
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+            JSONObject response = result;
+            runOnUiThread(() -> {
+                String newToken = response.optString("token", "");
+                if (status == 200 && response.optBoolean("success") && !newToken.isEmpty()) {
+                    token = newToken;
+                    JSONObject account = response.optJSONObject("user");
+                    if (account != null) {
+                        username = account.optString("username", username);
+                        role = account.optString("role", role);
+                    }
+                    getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                        .putString("token", token)
+                        .putString("username", username)
+                        .putString("role", role)
+                        .apply();
+                    onSuccess.run();
+                } else {
+                    toast("Ingia kwanza ili kupakua movie.");
+                }
+            });
+        });
+    }
+
     private void clearWebSessionCookie() {
         try {
             CookieManager manager = CookieManager.getInstance();
@@ -687,7 +750,7 @@ public class MainActivity extends Activity {
 
     private void showMovieDownloadQualities(int movieId, String title) {
         if (token.isEmpty()) {
-            toast("Ingia kwanza ili kupakua movie.");
+            exchangeWebSessionToken(() -> showMovieDownloadQualities(movieId, title));
             return;
         }
         if (movieId <= 0) {
