@@ -304,7 +304,8 @@ public class MainActivity extends Activity {
             HttpURLConnection conn = null;
 
             try {
-                URL url = new URL(API + path);
+                String normalizedPath = path.startsWith("/api/") ? path.substring(4) : path;
+                URL url = new URL(API + normalizedPath);
                 conn = (HttpURLConnection) url.openConnection();
                 conn.setRequestMethod(method);
                 conn.setConnectTimeout(20000);
