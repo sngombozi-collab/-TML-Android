@@ -483,18 +483,7 @@ public class MainActivity extends Activity {
                     // Preserve the existing direct-download fallback for other links.
                 }
                 try {
-                    DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
                     String fileName = URLUtil.guessFileName(url, contentDisposition, mimeType);
-                    DownloadManager.Request download = new DownloadManager.Request(Uri.parse(url));
-                    download.setTitle(fileName);
-                    download.setDescription("Inapakua kutoka BUJURA stream+");
-                    download.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-                    download.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName);
-                    download.setAllowedOverMetered(true);
-                    download.setAllowedOverRoaming(true);
-                    String cookie = CookieManager.getInstance().getCookie(url);
-                    if (cookie != null) download.addRequestHeader("Cookie", cookie);
-                    if (userAgent != null) download.addRequestHeader("User-Agent", userAgent);
                     startControlledDownload(url, fileName,
                         CookieManager.getInstance().getCookie(url), userAgent);
                     toast("Download imeanza: " + fileName);
