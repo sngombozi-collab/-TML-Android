@@ -105,7 +105,7 @@ public class DownloadService extends Service {
 
     private void downloadLoop() {
         long total = -1;
-        long lastBytes = 0;
+        long lastBytes = outputFile != null && outputFile.exists() ? outputFile.length() : 0;
         long lastTime = System.currentTimeMillis();
         try {
             if (outputFile == null) throw new Exception("Faili la download halipo.");
@@ -172,11 +172,12 @@ public class DownloadService extends Service {
                 if (outputFile != null) outputFile.delete();
                 publish("cancelled", 0, total, 0, "Download imefutwa.");
             } else if (!paused) {
+                long completedBytes = outputFile.length();
                 String savedLocation = publishToDownloads();
-                publish("complete", outputFile.length(), total, 0,
+                publish("complete", completedBytes, total, 0,
                     "Imekamilika. Ipo Downloads/BUJURA: " + fileName
                         + (savedLocation == null ? "" : " • " + savedLocation));
-                updateNotification(outputFile.length(), total);
+                updateNotification(completedBytes, total);
             }
         } catch (Exception e) {
             if (paused) {
