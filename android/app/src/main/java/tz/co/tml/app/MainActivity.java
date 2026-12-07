@@ -406,6 +406,70 @@ public class MainActivity extends Activity {
         });
     }
 
+    // Exchange the WebView's existing website session for a Native API token.
+    // This covers users who sign in on the website inside the app instead of
+    // using the separate native login dialog.
+    private void exchangeWebSessionToken(Runnable onSuccess) {
+        String webCookie = CookieManager.getInstance().getCookie(
+            "https://web-production-9d565a68.up.railway.app"
+        );
+        if (webCookie == null || webCookie.trim().isEmpty()) {
+            toast("Ingia kwanza ili kupakua movie.");
+            return;
+        }
+        executor.execute(() -> {
+            HttpURLConnection conn = null;
+            JSONObject result = new JSONObject();
+            int status = 0;
+            try {
+                URL url = new URL(API + "/session-token");
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("POST");
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(20000);
+                conn.setRequestProperty("Accept", "application/json");
+                conn.setRequestProperty("Cookie", webCookie);
+                status = conn.getResponseCode();
+                InputStream stream = status >= 400
+                    ? conn.getErrorStream() : conn.getInputStream();
+                if (stream != null) {
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    byte[] buffer = new byte[4096];
+                    int count;
+                    while ((count = stream.read(buffer)) != -1) out.write(buffer, 0, count);
+                    stream.close();
+                    result = new JSONObject(out.toString("UTF-8"));
+                }
+            } catch (Exception e) {
+                try { result.put("message", "Session check failed: " + e.getMessage()); }
+                catch (Exception ignored) {}
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+            JSONObject response = result;
+            final int responseStatus = status;
+            runOnUiThread(() -> {
+                String newToken = response.optString("token", "");
+                if (responseStatus == 200 && response.optBoolean("success") && !newToken.isEmpty()) {
+                    token = newToken;
+                    JSONObject account = response.optJSONObject("user");
+                    if (account != null) {
+                        username = account.optString("username", username);
+                        role = account.optString("role", role);
+                    }
+                    getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                        .putString("token", token)
+                        .putString("username", username)
+                        .putString("role", role)
+                        .apply();
+                    onSuccess.run();
+                } else {
+                    toast("Ingia kwanza ili kupakua movie.");
+                }
+            });
+        });
+    }
+
     private void clearWebSessionCookie() {
         try {
             CookieManager manager = CookieManager.getInstance();
@@ -687,7 +751,7 @@ public class MainActivity extends Activity {
 
     private void showMovieDownloadQualities(int movieId, String title) {
         if (token.isEmpty()) {
-            toast("Ingia kwanza ili kupakua movie.");
+            exchangeWebSessionToken(() -> showMovieDownloadQualities(movieId, title));
             return;
         }
         if (movieId <= 0) {
@@ -755,12 +819,131 @@ public class MainActivity extends Activity {
                     Environment.DIRECTORY_DOWNLOADS, filename);
                 download.setAllowedOverMetered(true);
                 download.setAllowedOverRoaming(true);
-                manager.enqueue(download);
-                toast("Download imeanza: " + quality.toUpperCase());
+                long downloadId = manager.enqueue(download);
+                showInAppDownloadProgress(downloadId, filename, data.optLong("size_bytes", -1));
             } catch (Exception e) {
                 toast("Download imeshindwa: " + e.getMessage());
             }
         });
+    }
+
+    private void showInAppDownloadProgress(long downloadId, String filename, long expectedBytes) {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(24, 18, 24, 8);
+
+        TextView statusText = text("Inaandaa download...", 14, WHITE);
+        TextView sizeText = text("0 MB / " +
+            (expectedBytes > 0 ? formatDownloadSize(expectedBytes) : "Inahesabu..."), 12, WHITE);
+        TextView speedText = text("Kasi: inasubiri...", 12, Color.LTGRAY);
+        ProgressBar progressBar = new ProgressBar(this, null,
+            android.R.attr.progressBarStyleHorizontal);
+        progressBar.setMax(100);
+        progressBar.setProgress(0);
+        panel.addView(statusText);
+        panel.addView(progressBar, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 18));
+        panel.addView(sizeText);
+        panel.addView(speedText);
+
+        final long[] previousBytes = {0};
+        final long[] previousTime = {android.os.SystemClock.elapsedRealtime()};
+        final boolean[] finished = {false};
+        final Runnable[] poll = new Runnable[1];
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle("BUJURA • Download")
+            .setView(panel)
+            .setNegativeButton("Sitisha download", (d, which) -> {
+                finished[0] = true;
+                updateHandler.removeCallbacks(poll[0]);
+                DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+                manager.remove(downloadId);
+                Toast.makeText(this, "Download imesitishwa.", Toast.LENGTH_SHORT).show();
+            })
+            .create();
+        dialog.setCanceledOnTouchOutside(false);
+        dialog.setOnDismissListener(d -> {
+            if (!finished[0]) {
+                finished[0] = true;
+                updateHandler.removeCallbacks(poll[0]);
+            }
+        });
+        dialog.show();
+        poll[0] = () -> {
+            if (isFinishing() || isDestroyed() || finished[0]) return;
+            DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            DownloadManager.Query query = new DownloadManager.Query().setFilterById(downloadId);
+            try (Cursor cursor = manager.query(query)) {
+                if (cursor == null || !cursor.moveToFirst()) {
+                    statusText.setText("Download haipatikani.");
+                    finished[0] = true;
+                    return;
+                }
+                int status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+                long downloaded = cursor.getLong(cursor.getColumnIndexOrThrow(
+                    DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
+                long total = cursor.getLong(cursor.getColumnIndexOrThrow(
+                    DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+                if (total <= 0) total = expectedBytes;
+
+                int percent = total > 0
+                    ? (int) Math.min(100, downloaded * 100 / total) : 0;
+                progressBar.setIndeterminate(total <= 0 && status == DownloadManager.STATUS_RUNNING);
+                if (total > 0) progressBar.setProgress(percent);
+
+                sizeText.setText(formatDownloadSize(Math.max(0, downloaded)) + " / " +
+                    (total > 0 ? formatDownloadSize(total) : "Inahesabu..."));
+
+                long now = android.os.SystemClock.elapsedRealtime();
+                long elapsed = Math.max(1, now - previousTime[0]);
+                long delta = Math.max(0, downloaded - previousBytes[0]);
+                double bytesPerSecond = delta * 1000d / elapsed;
+                if (bytesPerSecond > 0) {
+                    String speed = formatDownloadSize((long) bytesPerSecond) + "/s";
+                    if (total > downloaded) {
+                        long seconds = (long) ((total - downloaded) / bytesPerSecond);
+                        speedText.setText("Kasi: " + speed + " • Zimebaki takriban " +
+                            (seconds / 60) + " dk " + (seconds % 60) + " sek");
+                    } else {
+                        speedText.setText("Kasi: " + speed);
+                    }
+                } else {
+                    speedText.setText("Kasi: inasubiri mtandao...");
+                }
+                previousBytes[0] = downloaded;
+                previousTime[0] = now;
+
+                if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                    finished[0] = true;
+                    progressBar.setIndeterminate(false);
+                    progressBar.setProgress(100);
+                    statusText.setText("Download imekamilika!");
+                    sizeText.setText(formatDownloadSize(Math.max(0, downloaded)) +
+                        " • Imehifadhiwa kwenye Downloads");
+                    speedText.setText("BUJURA PLUS 2026");
+                    dialog.setButton(AlertDialog.BUTTON_NEGATIVE, "Funga",
+                        (d, which) -> dialog.dismiss());
+                    return;
+                } else if (status == DownloadManager.STATUS_FAILED) {
+                    finished[0] = true;
+                    int reason = cursor.getInt(cursor.getColumnIndexOrThrow(
+                        DownloadManager.COLUMN_REASON));
+                    statusText.setText("Download imeshindwa. Tafadhali jaribu tena.");
+                    speedText.setText("Hitilafu: " + reason);
+                    dialog.setButton(AlertDialog.BUTTON_NEGATIVE, "Funga",
+                        (d, which) -> dialog.dismiss());
+                    return;
+                } else if (status == DownloadManager.STATUS_PAUSED) {
+                    statusText.setText("Download imesimama kwa muda...");
+                } else {
+                    statusText.setText("Inapakua... " + (total > 0 ? percent + "%" : ""));
+                }
+            } catch (Exception e) {
+                statusText.setText("Imeshindwa kufuatilia download.");
+            }
+            updateHandler.postDelayed(poll[0], 700);
+        };
+        updateHandler.post(poll[0]);
     }
 
     private void loadSeries() {
