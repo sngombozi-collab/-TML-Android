@@ -447,9 +447,10 @@ public class MainActivity extends Activity {
                 if (conn != null) conn.disconnect();
             }
             JSONObject response = result;
+            final int responseStatus = status;
             runOnUiThread(() -> {
                 String newToken = response.optString("token", "");
-                if (status == 200 && response.optBoolean("success") && !newToken.isEmpty()) {
+                if (responseStatus == 200 && response.optBoolean("success") && !newToken.isEmpty()) {
                     token = newToken;
                     JSONObject account = response.optJSONObject("user");
                     if (account != null) {
