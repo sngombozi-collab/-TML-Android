@@ -72,6 +72,7 @@ public class MainActivity extends Activity {
     private Uri pendingInstallUri;
     private final Handler updateHandler = new Handler(Looper.getMainLooper());
     private AlertDialog movieDownloadDialog;
+    private AlertDialog downloadLoadingDialog;
     private TextView movieDownloadStatus, movieDownloadSpeed;
     private ProgressBar movieDownloadProgress;
     private Button moviePauseButton, movieResumeButton, movieCancelButton;
@@ -90,6 +91,9 @@ public class MainActivity extends Activity {
     private final int BLUE = Color.rgb(15, 35, 75);
     private final int BG = Color.rgb(8, 17, 35);
     private final int WHITE = Color.WHITE;
+    private final int GOLD = Color.rgb(255, 193, 7);
+    private final int CYAN = Color.rgb(0, 200, 220);
+    private final int PANEL = Color.rgb(17, 29, 52);
 
     @Override
     public void onCreate(Bundle state) {
@@ -709,8 +713,9 @@ public class MainActivity extends Activity {
             toast("Movie ID haijapatikana.");
             return;
         }
-        toast("Inatafuta download qualities...");
+        showDownloadLoading("Inatafuta ubora wa video...");
         request("/movies/" + movieId + "/download-options", "GET", null, true, data -> {
+            dismissDownloadLoading();
             if (!data.optBoolean("success")) {
                 toast(data.optString("message", "Imeshindikana kupata qualities."));
                 return;
@@ -732,22 +737,28 @@ public class MainActivity extends Activity {
             }
             String mode = data.optString("download_mode", "credit");
             int credits = data.optInt("credits", 0);
-            new AlertDialog.Builder(this)
-                .setTitle("Chagua Download Quality")
+            AlertDialog qualityDialog = new AlertDialog.Builder(this)
+                .setTitle("CHAGUA UBORA WA VIDEO")
                 .setMessage(title + "\nCredits zilizopo: " + credits
-                    + ( "free".equals(mode) ? "\nDownload ni bure." : "\nKila download hutumia credit 1."))
+                    + ("free".equals(mode) ? "\nDownload ni bure." : "\nKila download hutumia credit 1."))
                 .setItems(labels, (dialog, which) ->
                     requestMovieDownload(movieId, title, values[which]))
                 .setNegativeButton("Ghairi", null)
-                .show();
+                .create();
+            qualityDialog.show();
+            styleDownloadDialog(qualityDialog);
+            qualityDialog.getListView().setBackgroundColor(PANEL);
+            qualityDialog.getListView().setDivider(new ColorDrawable(Color.rgb(43, 63, 91)));
+            qualityDialog.getListView().setDividerHeight(1);
         });
     }
 
     private void requestMovieDownload(int movieId, String title, String quality) {
         JSONObject body = new JSONObject();
         try { body.put("quality", quality); } catch (Exception ignored) {}
-        toast("Inaandaa download ya " + quality.toUpperCase() + "...");
+        showDownloadLoading("Inaandaa download ya " + quality.toUpperCase() + "...");
         request("/movies/" + movieId + "/download", "POST", body, true, data -> {
+            dismissDownloadLoading();
             if (!data.optBoolean("success")) {
                 toast(data.optString("message", "Download imeshindikana."));
                 return;
@@ -788,6 +799,7 @@ public class MainActivity extends Activity {
         service.putExtra(DownloadService.EXTRA_USER_AGENT, userAgent);
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(service);
         else startService(service);
+        dismissDownloadLoading();
         showMovieDownloadProgress(filename);
     }
 
@@ -797,26 +809,84 @@ public class MainActivity extends Activity {
         startService(service);
     }
 
+    private void showDownloadLoading(String message) {
+        dismissDownloadLoading();
+        LinearLayout box = new LinearLayout(this);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setPadding(24, 22, 24, 22);
+        box.setBackgroundColor(PANEL);
+        ProgressBar spinner = new ProgressBar(this);
+        if (Build.VERSION.SDK_INT >= 21) spinner.setIndeterminateTintList(
+            android.content.res.ColorStateList.valueOf(GOLD));
+        box.addView(spinner, new LinearLayout.LayoutParams(42, 42));
+        TextView label = text(message, 15, WHITE);
+        box.addView(label);
+        downloadLoadingDialog = new AlertDialog.Builder(this).setView(box)
+            .setCancelable(false).create();
+        downloadLoadingDialog.show();
+        if (downloadLoadingDialog.getWindow() != null)
+            downloadLoadingDialog.getWindow().setBackgroundDrawable(new ColorDrawable(PANEL));
+    }
+
+    private void dismissDownloadLoading() {
+        if (downloadLoadingDialog != null) {
+            if (downloadLoadingDialog.isShowing()) downloadLoadingDialog.dismiss();
+            downloadLoadingDialog = null;
+        }
+    }
+
+    private void styleDownloadDialog(AlertDialog dialog) {
+        if (dialog == null) return;
+        if (dialog.getWindow() != null)
+            dialog.getWindow().setBackgroundDrawable(new ColorDrawable(PANEL));
+        dialog.setOnShowListener(v -> {
+            if (dialog.getWindow() != null)
+                dialog.getWindow().setBackgroundDrawable(new ColorDrawable(PANEL));
+            if (dialog.getButton(AlertDialog.BUTTON_POSITIVE) != null)
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(GOLD);
+            if (dialog.getButton(AlertDialog.BUTTON_NEGATIVE) != null)
+                dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(CYAN);
+        });
+    }
+
+    private void tintDownloadButton(Button target, int color) {
+        if (target == null) return;
+        target.setTextColor(Color.WHITE);
+        if (Build.VERSION.SDK_INT >= 21)
+            target.setBackgroundTintList(android.content.res.ColorStateList.valueOf(color));
+    }
+
     private void showMovieDownloadProgress(String filename) {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(20, 8, 20, 12);
+        panel.setBackgroundColor(PANEL);
         movieDownloadStatus = text("0.0 MB / Inasubiri...", 14, WHITE);
+        movieDownloadStatus.setTypeface(null, Typeface.BOLD);
         panel.addView(movieDownloadStatus);
         movieDownloadProgress = new ProgressBar(this, null,
             android.R.attr.progressBarStyleHorizontal);
         movieDownloadProgress.setMax(100);
+        if (Build.VERSION.SDK_INT >= 21) {
+            movieDownloadProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(CYAN));
+            movieDownloadProgress.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(45, 58, 79)));
+        }
         panel.addView(movieDownloadProgress,
             new LinearLayout.LayoutParams(-1, 20));
-        movieDownloadSpeed = text("Kasi: 0 MB/s", 13, Color.LTGRAY);
+        movieDownloadSpeed = text("KASI: 0 MB/s", 13, GOLD);
+        movieDownloadSpeed.setTypeface(null, Typeface.BOLD);
         panel.addView(movieDownloadSpeed);
 
         LinearLayout controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.HORIZONTAL);
         controls.setGravity(Gravity.CENTER);
-        moviePauseButton = button("Pause", () -> sendDownloadAction(DownloadService.ACTION_PAUSE));
-        movieResumeButton = button("Resume", () -> sendDownloadAction(DownloadService.ACTION_RESUME));
-        movieCancelButton = button("Cancel", () -> sendDownloadAction(DownloadService.ACTION_CANCEL));
+        moviePauseButton = button("⏸ Sitisha", () -> sendDownloadAction(DownloadService.ACTION_PAUSE));
+        movieResumeButton = button("▶ Endelea", () -> sendDownloadAction(DownloadService.ACTION_RESUME));
+        movieCancelButton = button("✕ Ghairi", () -> sendDownloadAction(DownloadService.ACTION_CANCEL));
+        tintDownloadButton(moviePauseButton, Color.rgb(32, 110, 180));
+        tintDownloadButton(movieResumeButton, Color.rgb(0, 135, 105));
+        tintDownloadButton(movieCancelButton, Color.rgb(180, 55, 65));
         controls.addView(moviePauseButton, new LinearLayout.LayoutParams(0, 48, 1));
         controls.addView(movieResumeButton, new LinearLayout.LayoutParams(0, 48, 1));
         controls.addView(movieCancelButton, new LinearLayout.LayoutParams(0, 48, 1));
@@ -829,6 +899,7 @@ public class MainActivity extends Activity {
             .setCancelable(false)
             .create();
         movieDownloadDialog.show();
+        styleDownloadDialog(movieDownloadDialog);
     }
 
     private void updateDownloadProgress(Intent event) {
@@ -1532,6 +1603,7 @@ public class MainActivity extends Activity {
             try { unregisterReceiver(downloadReceiver); } catch (Exception ignored) {}
             downloadReceiverRegistered = false;
         }
+        dismissDownloadLoading();
         if (movieDownloadDialog != null && movieDownloadDialog.isShowing()) {
             movieDownloadDialog.dismiss();
         }
