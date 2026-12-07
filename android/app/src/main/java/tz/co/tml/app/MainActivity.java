@@ -14,6 +14,7 @@ import android.os.Build;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
@@ -50,6 +51,7 @@ public class MainActivity extends Activity {
 
     private LinearLayout root, content, nav;
     private FrameLayout appFrame, splashLayer;
+    private boolean homeLoadFailed = false;
     private LinearLayout splashRetryPanel;
     private final Handler splashHandler = new Handler(Looper.getMainLooper());
     private final Runnable splashTimeout = () -> showSplashRetry();
@@ -79,6 +81,9 @@ public class MainActivity extends Activity {
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
+        // Prevent Android from showing a white launch window before the splash is drawn.
+        getWindow().setBackgroundDrawable(new ColorDrawable(Color.rgb(4, 5, 10)));
+        getWindow().getDecorView().setBackgroundColor(Color.rgb(4, 5, 10));
 
         SharedPreferences p = getSharedPreferences(PREF, MODE_PRIVATE);
         token = p.getString("token", "");
@@ -183,6 +188,7 @@ public class MainActivity extends Activity {
         nav.setVisibility(View.GONE);
 
         appFrame = new FrameLayout(this);
+        appFrame.setBackgroundColor(Color.rgb(4, 5, 10));
         appFrame.addView(root, new FrameLayout.LayoutParams(-1, -1));
         splashLayer = new FrameLayout(this);
         splashLayer.setBackgroundColor(Color.BLACK);
@@ -370,6 +376,9 @@ public class MainActivity extends Activity {
 
         if (webView == null) {
             webView = new WebView(this);
+            // Avoid the default white WebView flash behind the welcome screen.
+            webView.setBackgroundColor(BG);
+            webView.setBackground(new ColorDrawable(BG));
 
             WebSettings settings = webView.getSettings();
             settings.setJavaScriptEnabled(true);
@@ -405,9 +414,22 @@ public class MainActivity extends Activity {
                 } catch (Exception e) { toast("Download imeshindwa: " + e.getMessage()); }
             });
             webView.setWebViewClient(new WebViewClient() {
+                @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                    super.onPageStarted(view, url, favicon);
+                    homeLoadFailed = false;
+                }
+
+                @Override public void onReceivedError(WebView view, android.webkit.WebResourceRequest request, android.webkit.WebResourceError error) {
+                    super.onReceivedError(view, request, error);
+                    if (request.isForMainFrame()) {
+                        homeLoadFailed = true;
+                        showSplashRetry();
+                    }
+                }
+
                 @Override public void onPageFinished(WebView view, String url) {
                     super.onPageFinished(view, url);
-                    hideSplash();
+                    if (!homeLoadFailed) hideSplash();
                     String css = "(function(){var s=document.createElement('style');s.innerHTML='html,body{width:100%!important;max-width:100%!important;min-height:100%!important;overflow-x:hidden!important;overflow-y:auto!important}body{box-sizing:border-box!important}*{box-sizing:border-box}';if(location.pathname.indexOf('/admin')===0){s.innerHTML+=' .container,.container-fluid,.admin-container,.main-content,.content,.page-container{width:100%!important;max-width:none!important;margin-left:0!important;margin-right:0!important}';}document.head.appendChild(s);})();";
                     view.evaluateJavascript(css, null);
                     updateNavigationButtons();
