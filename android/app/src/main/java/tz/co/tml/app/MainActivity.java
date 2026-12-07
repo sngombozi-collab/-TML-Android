@@ -71,7 +71,6 @@ public class MainActivity extends Activity {
     private long pendingUpdateDownloadId = -1;
     private Uri pendingInstallUri;
     private final Handler updateHandler = new Handler(Looper.getMainLooper());
-    private long activeMovieDownloadId = -1;
     private AlertDialog movieDownloadDialog;
     private TextView movieDownloadStatus, movieDownloadSpeed;
     private ProgressBar movieDownloadProgress;
@@ -85,10 +84,6 @@ public class MainActivity extends Activity {
                 }
             }
         };
-    private final Handler movieDownloadHandler = new Handler(Looper.getMainLooper());
-    private final Runnable movieDownloadPoll = new Runnable() {
-        @Override public void run() { refreshMovieDownloadProgress(); }
-    };
     private final ExecutorService executor =
         Executors.newSingleThreadExecutor();
 
@@ -1548,7 +1543,6 @@ public class MainActivity extends Activity {
             try { unregisterReceiver(downloadReceiver); } catch (Exception ignored) {}
             downloadReceiverRegistered = false;
         }
-        movieDownloadHandler.removeCallbacks(movieDownloadPoll);
         if (movieDownloadDialog != null && movieDownloadDialog.isShowing()) {
             movieDownloadDialog.dismiss();
         }
