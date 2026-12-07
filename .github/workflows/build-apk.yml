@@ -78,7 +78,7 @@ jobs:
         run: |
           VERSION_CODE=$(grep -E 'versionCode [0-9]+' android/app/build.gradle | awk '{print $2}')
           VERSION_NAME=$(grep -E "versionName '" android/app/build.gradle | cut -d "'" -f2)
-          printf '{"versionCode":%s,"versionName":"%s","apkUrl":"https://github.com/sngombozi-collab/-TML-Android/releases/download/native-apk-latest/BUJURA-PLUS-2026.apk"}\\n' "$VERSION_CODE" "$VERSION_NAME" > version.json
+          printf '{"versionCode":%s,"versionName":"%s","apkUrl":"https://github.com/sngombozi-collab/-TML-Android/releases/download/native-apk-latest/BUJURA-PLUS-2026.apk"}\n' "$VERSION_CODE" "$VERSION_NAME" > version.json
 
       - name: Publish Direct APK Download
         uses: softprops/action-gh-release@v2
