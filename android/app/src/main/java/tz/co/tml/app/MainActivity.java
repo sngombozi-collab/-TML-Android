@@ -558,6 +558,7 @@ public class MainActivity extends Activity {
                     movie.optString("description", "BUJURA Movie");
 
                 String video = movie.optString("video_url", "");
+                int movieId = movie.optInt("id");
 
                 card(title, description, () -> {
                     new AlertDialog.Builder(this)
@@ -567,9 +568,96 @@ public class MainActivity extends Activity {
                             if (!video.isEmpty()) openVideo(video);
                             else toast("Video haipatikani");
                         })
+                        .setNeutralButton("Download", (d, w) ->
+                            showMovieDownloadQualities(movieId, title))
                         .setNegativeButton("Close", null)
                         .show();
                 });
+            }
+        });
+    }
+
+    private String formatDownloadSize(long bytes) {
+        if (bytes >= 1024L * 1024L * 1024L) {
+            return String.format(java.util.Locale.US, "%.2f GB", bytes / (1024d * 1024d * 1024d));
+        }
+        return String.format(java.util.Locale.US, "%.1f MB", bytes / (1024d * 1024d));
+    }
+
+    private void showMovieDownloadQualities(int movieId, String title) {
+        if (token.isEmpty()) {
+            toast("Ingia kwanza ili kupakua movie.");
+            return;
+        }
+        if (movieId <= 0) {
+            toast("Movie ID haijapatikana.");
+            return;
+        }
+        toast("Inatafuta download qualities...");
+        request("/movies/" + movieId + "/download-options", "GET", null, true, data -> {
+            if (!data.optBoolean("success")) {
+                toast(data.optString("message", "Imeshindikana kupata qualities."));
+                return;
+            }
+            JSONArray qualities = data.optJSONArray("qualities");
+            if (qualities == null || qualities.length() == 0) {
+                toast("Hakuna download quality iliyopo kwa sasa.");
+                return;
+            }
+            String[] labels = new String[qualities.length()];
+            String[] values = new String[qualities.length()];
+            for (int i = 0; i < qualities.length(); i++) {
+                JSONObject item = qualities.optJSONObject(i);
+                if (item == null) continue;
+                String quality = item.optString("quality", "original");
+                values[i] = quality;
+                labels[i] = item.optString("label", quality.toUpperCase())
+                    + "  •  " + formatDownloadSize(item.optLong("size_bytes", 0));
+            }
+            String mode = data.optString("download_mode", "credit");
+            int credits = data.optInt("credits", 0);
+            new AlertDialog.Builder(this)
+                .setTitle("Chagua Download Quality")
+                .setMessage(title + "\nCredits zilizopo: " + credits
+                    + ( "free".equals(mode) ? "\nDownload ni bure." : "\nKila download hutumia credit 1."))
+                .setItems(labels, (dialog, which) ->
+                    requestMovieDownload(movieId, title, values[which]))
+                .setNegativeButton("Ghairi", null)
+                .show();
+        });
+    }
+
+    private void requestMovieDownload(int movieId, String title, String quality) {
+        JSONObject body = new JSONObject();
+        try { body.put("quality", quality); } catch (Exception ignored) {}
+        toast("Inaandaa download ya " + quality.toUpperCase() + "...");
+        request("/movies/" + movieId + "/download", "POST", body, true, data -> {
+            if (!data.optBoolean("success")) {
+                toast(data.optString("message", "Download imeshindikana."));
+                return;
+            }
+            String url = data.optString("download_url", "");
+            String filename = data.optString("filename", title + ".mp4");
+            if (url.isEmpty()) {
+                toast("Download link haijapatikana.");
+                return;
+            }
+            try {
+                DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+                DownloadManager.Request download = new DownloadManager.Request(Uri.parse(url));
+                download.setTitle(filename);
+                download.setDescription("BUJURA PLUS 2026 • " + quality.toUpperCase()
+                    + " • " + formatDownloadSize(data.optLong("size_bytes", 0)));
+                download.setNotificationVisibility(
+                    DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                download.setDestinationInExternalPublicDir(
+                    Environment.DIRECTORY_DOWNLOADS, filename);
+                download.setAllowedOverMetered(true);
+                download.setAllowedOverRoaming(true);
+                manager.enqueue(download);
+                toast("Download imeanza: " + quality.toUpperCase());
+            } catch (Exception e) {
+                toast("Download imeshindwa: " + e.getMessage());
             }
         });
     }
