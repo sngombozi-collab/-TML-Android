@@ -32,6 +32,8 @@ public class DownloadService extends Service {
     public static final String EXTRA_TOTAL = "total_bytes";
     public static final String EXTRA_SPEED = "speed_bytes_sec";
     public static final String EXTRA_MESSAGE = "download_message";
+    public static final String EXTRA_COOKIE = "download_cookie";
+    public static final String EXTRA_USER_AGENT = "download_user_agent";
 
     private static final String CHANNEL = "bujura_downloads";
     private static final int NOTIFICATION_ID = 2030;
@@ -43,6 +45,8 @@ public class DownloadService extends Service {
     private File outputFile;
     private String fileName = "BUJURA-download.mp4";
     private String downloadUrl = "";
+    private String cookieHeader = "";
+    private String userAgent = "";
 
     @Override public void onCreate() {
         super.onCreate();
@@ -72,13 +76,15 @@ public class DownloadService extends Service {
             if (!running) {
                 if (outputFile != null) outputFile.delete();
                 publish("cancelled", 0, -1, 0, "Download imefutwa.");
-                stopForeground(STOP_FOREGROUND_REMOVE);
+                stopForeground(true);
                 stopSelf();
             } else {
                 publish("cancelled", 0, -1, 0, "Download imefutwa.");
             }
         } else if (ACTION_START.equals(action) && !running) {
             downloadUrl = intent.getStringExtra(EXTRA_URL);
+            cookieHeader = intent.getStringExtra(EXTRA_COOKIE);
+            userAgent = intent.getStringExtra(EXTRA_USER_AGENT);
             fileName = safeName(intent.getStringExtra(EXTRA_FILENAME));
             outputFile = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), fileName);
             paused = false;
@@ -111,6 +117,12 @@ public class DownloadService extends Service {
                 connection.setConnectTimeout(20000);
                 connection.setReadTimeout(25000);
                 connection.setRequestProperty("Accept-Encoding", "identity");
+                if (cookieHeader != null && !cookieHeader.isEmpty()) {
+                    connection.setRequestProperty("Cookie", cookieHeader);
+                }
+                if (userAgent != null && !userAgent.isEmpty()) {
+                    connection.setRequestProperty("User-Agent", userAgent);
+                }
                 if (offset > 0) connection.setRequestProperty("Range", "bytes=" + offset + "-");
                 int code = connection.getResponseCode();
                 if (offset > 0 && code == HttpURLConnection.HTTP_OK) {
@@ -121,7 +133,7 @@ public class DownloadService extends Service {
                     throw new Exception("Server imerudisha HTTP " + code);
                 }
 
-                long contentLength = connection.getContentLengthLong();
+                long contentLength = connection.getContentLength();
                 total = contentLength > 0 ? offset + contentLength : total;
                 try (InputStream in = connection.getInputStream();
                      FileOutputStream out = new FileOutputStream(outputFile, offset > 0)) {
