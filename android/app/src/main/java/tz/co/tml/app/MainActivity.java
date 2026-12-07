@@ -701,8 +701,9 @@ public class MainActivity extends Activity {
                 java.util.regex.Pattern.compile("^/download/(\\d+)/?$").matcher(path);
             if (!matcher.matches()) return false;
 
-            // Route website clicks through the same native quality picker. The
-            // authenticated API request carries both Bearer token and WebView cookie.
+            // Native login uses the native API quality picker. Browser-only login
+            // stays on the website route, which renders its own server-side quality page.
+            if (token == null || token.isEmpty()) return false;
             int movieId = Integer.parseInt(matcher.group(1));
             String title = parsed.getQueryParameter("title");
             if (title == null || title.trim().isEmpty()) {
@@ -716,10 +717,8 @@ public class MainActivity extends Activity {
     }
 
     private void showMovieDownloadQualities(int movieId, String title) {
-        String webCookie = CookieManager.getInstance().getCookie(
-            "https://web-production-9d565a68.up.railway.app");
-        if ((token == null || token.isEmpty()) && (webCookie == null || webCookie.isEmpty())) {
-            toast("Ingia kwanza kwenye Native au Browser Login ili kupakua.");
+        if (token == null || token.isEmpty()) {
+            toast("Native Login haipo. Browser Login itatumia quality picker ya website.");
             return;
         }
         if (movieId <= 0) {
