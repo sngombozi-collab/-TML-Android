@@ -5,6 +5,8 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Intent;
+import android.content.ContentValues;
+import android.provider.MediaStore;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.Environment;
@@ -170,10 +172,10 @@ public class DownloadService extends Service {
                 if (outputFile != null) outputFile.delete();
                 publish("cancelled", 0, total, 0, "Download imefutwa.");
             } else if (!paused) {
-                MediaScannerConnection.scanFile(this,
-                    new String[]{outputFile.getAbsolutePath()}, null, null);
+                String savedLocation = publishToDownloads();
                 publish("complete", outputFile.length(), total, 0,
-                    "Imekamilika: " + outputFile.getAbsolutePath());
+                    "Imekamilika. Ipo Downloads/BUJURA: " + fileName
+                        + (savedLocation == null ? "" : " • " + savedLocation));
                 updateNotification(outputFile.length(), total);
             }
         } catch (Exception e) {
@@ -188,9 +190,59 @@ public class DownloadService extends Service {
             activeConnection = null;
             running = false;
             if (cancelled || !paused) {
-                stopForeground(STOP_FOREGROUND_REMOVE);
+                stopForeground(true);
                 stopSelf();
             }
+        }
+    }
+
+    private String publishToDownloads() {
+        if (Build.VERSION.SDK_INT >= 29) {
+            android.content.ContentResolver resolver = getContentResolver();
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
+            values.put(MediaStore.Downloads.MIME_TYPE, "video/mp4");
+            values.put(MediaStore.Downloads.RELATIVE_PATH,
+                Environment.DIRECTORY_DOWNLOADS + "/BUJURA");
+            values.put(MediaStore.Downloads.IS_PENDING, 1);
+            Uri destination = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            if (destination == null) return null;
+            try (InputStream input = new java.io.FileInputStream(outputFile);
+                 java.io.OutputStream output = resolver.openOutputStream(destination, "w")) {
+                if (output == null) throw new Exception("Imeshindwa kufungua Downloads folder");
+                byte[] buffer = new byte[64 * 1024];
+                int count;
+                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                output.flush();
+                ContentValues ready = new ContentValues();
+                ready.put(MediaStore.Downloads.IS_PENDING, 0);
+                resolver.update(destination, ready, null, null);
+                outputFile.delete();
+                return destination.toString();
+            } catch (Exception e) {
+                resolver.delete(destination, null, null);
+                return null;
+            }
+        }
+        File publicDir = new File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            "BUJURA");
+        if (!publicDir.exists()) publicDir.mkdirs();
+        File destination = new File(publicDir, fileName);
+        try (InputStream input = new java.io.FileInputStream(outputFile);
+             java.io.OutputStream output = new FileOutputStream(destination, false)) {
+            byte[] buffer = new byte[64 * 1024];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            output.flush();
+            outputFile.delete();
+            MediaScannerConnection.scanFile(this,
+                new String[]{destination.getAbsolutePath()}, null, null);
+            return destination.getAbsolutePath();
+        } catch (Exception e) {
+            MediaScannerConnection.scanFile(this,
+                new String[]{outputFile.getAbsolutePath()}, null, null);
+            return outputFile.getAbsolutePath();
         }
     }
 
