@@ -846,23 +846,29 @@ public class MainActivity extends Activity {
         panel.addView(sizeText);
         panel.addView(speedText);
 
-        AlertDialog dialog = new AlertDialog.Builder(this)
-            .setTitle("BUJURA • Download")
-            .setView(panel)
-            .setNegativeButton("Sitisha download", (d, which) -> {
-                DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
-                manager.remove(downloadId);
-                updateHandler.removeCallbacksAndMessages(downloadId);
-                Toast.makeText(this, "Download imesitishwa.", Toast.LENGTH_SHORT).show();
-            })
-            .create();
-        dialog.setCanceledOnTouchOutside(false);
-        dialog.show();
-
         final long[] previousBytes = {0};
         final long[] previousTime = {android.os.SystemClock.elapsedRealtime()};
         final boolean[] finished = {false};
         final Runnable[] poll = new Runnable[1];
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle("BUJURA • Download")
+            .setView(panel)
+            .setNegativeButton("Sitisha download", (d, which) -> {
+                finished[0] = true;
+                updateHandler.removeCallbacks(poll[0]);
+                DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+                manager.remove(downloadId);
+                Toast.makeText(this, "Download imesitishwa.", Toast.LENGTH_SHORT).show();
+            })
+            .create();
+        dialog.setCanceledOnTouchOutside(false);
+        dialog.setOnDismissListener(d -> {
+            if (!finished[0]) {
+                finished[0] = true;
+                updateHandler.removeCallbacks(poll[0]);
+            }
+        });
+        dialog.show();
         poll[0] = () -> {
             if (isFinishing() || isDestroyed() || finished[0]) return;
             DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
