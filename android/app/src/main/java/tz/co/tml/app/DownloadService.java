@@ -59,13 +59,24 @@ public class DownloadService extends Service {
             publish("paused", 0, 0, 0, "Download imesitishwa.");
         } else if (ACTION_RESUME.equals(action)) {
             paused = false;
-            publish("running", 0, 0, 0, "Inaendelea...");
+            publish("running", outputFile == null ? 0 : outputFile.length(), -1, 0, "Inaendelea...");
+            if (!running && !downloadUrl.isEmpty()) {
+                running = true;
+                worker.execute(this::downloadLoop);
+            }
         } else if (ACTION_CANCEL.equals(action)) {
             cancelled = true;
             paused = false;
             HttpURLConnection c = activeConnection;
             if (c != null) c.disconnect();
-            publish("cancelled", 0, 0, 0, "Download imefutwa.");
+            if (!running) {
+                if (outputFile != null) outputFile.delete();
+                publish("cancelled", 0, -1, 0, "Download imefutwa.");
+                stopForeground(STOP_FOREGROUND_REMOVE);
+                stopSelf();
+            } else {
+                publish("cancelled", 0, -1, 0, "Download imefutwa.");
+            }
         } else if (ACTION_START.equals(action) && !running) {
             downloadUrl = intent.getStringExtra(EXTRA_URL);
             fileName = safeName(intent.getStringExtra(EXTRA_FILENAME));
