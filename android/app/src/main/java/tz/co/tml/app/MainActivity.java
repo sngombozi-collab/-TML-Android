@@ -819,12 +819,125 @@ public class MainActivity extends Activity {
                     Environment.DIRECTORY_DOWNLOADS, filename);
                 download.setAllowedOverMetered(true);
                 download.setAllowedOverRoaming(true);
-                manager.enqueue(download);
-                toast("Download imeanza: " + quality.toUpperCase());
+                long downloadId = manager.enqueue(download);
+                showInAppDownloadProgress(downloadId, filename, data.optLong("size_bytes", -1));
             } catch (Exception e) {
                 toast("Download imeshindwa: " + e.getMessage());
             }
         });
+    }
+
+    private void showInAppDownloadProgress(long downloadId, String filename, long expectedBytes) {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(24, 18, 24, 8);
+
+        TextView statusText = text("Inaandaa download...", 14, WHITE);
+        TextView sizeText = text("0 MB / " +
+            (expectedBytes > 0 ? formatDownloadSize(expectedBytes) : "Inahesabu..."), 12, WHITE);
+        TextView speedText = text("Kasi: inasubiri...", 12, Color.LTGRAY);
+        ProgressBar progressBar = new ProgressBar(this, null,
+            android.R.attr.progressBarStyleHorizontal);
+        progressBar.setMax(100);
+        progressBar.setProgress(0);
+        panel.addView(statusText);
+        panel.addView(progressBar, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 18));
+        panel.addView(sizeText);
+        panel.addView(speedText);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle("BUJURA • Download")
+            .setView(panel)
+            .setNegativeButton("Sitisha download", (d, which) -> {
+                DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+                manager.remove(downloadId);
+                updateHandler.removeCallbacksAndMessages(downloadId);
+                Toast.makeText(this, "Download imesitishwa.", Toast.LENGTH_SHORT).show();
+            })
+            .create();
+        dialog.setCanceledOnTouchOutside(false);
+        dialog.show();
+
+        final long[] previousBytes = {0};
+        final long[] previousTime = {android.os.SystemClock.elapsedRealtime()};
+        final boolean[] finished = {false};
+        final Runnable[] poll = new Runnable[1];
+        poll[0] = () -> {
+            if (isFinishing() || isDestroyed() || finished[0]) return;
+            DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            DownloadManager.Query query = new DownloadManager.Query().setFilterById(downloadId);
+            try (Cursor cursor = manager.query(query)) {
+                if (cursor == null || !cursor.moveToFirst()) {
+                    statusText.setText("Download haipatikani.");
+                    finished[0] = true;
+                    return;
+                }
+                int status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+                long downloaded = cursor.getLong(cursor.getColumnIndexOrThrow(
+                    DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
+                long total = cursor.getLong(cursor.getColumnIndexOrThrow(
+                    DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+                if (total <= 0) total = expectedBytes;
+
+                int percent = total > 0
+                    ? (int) Math.min(100, downloaded * 100 / total) : 0;
+                progressBar.setIndeterminate(total <= 0 && status == DownloadManager.STATUS_RUNNING);
+                if (total > 0) progressBar.setProgress(percent);
+
+                sizeText.setText(formatDownloadSize(Math.max(0, downloaded)) + " / " +
+                    (total > 0 ? formatDownloadSize(total) : "Inahesabu..."));
+
+                long now = android.os.SystemClock.elapsedRealtime();
+                long elapsed = Math.max(1, now - previousTime[0]);
+                long delta = Math.max(0, downloaded - previousBytes[0]);
+                double bytesPerSecond = delta * 1000d / elapsed;
+                if (bytesPerSecond > 0) {
+                    String speed = formatDownloadSize((long) bytesPerSecond) + "/s";
+                    if (total > downloaded) {
+                        long seconds = (long) ((total - downloaded) / bytesPerSecond);
+                        speedText.setText("Kasi: " + speed + " • Zimebaki takriban " +
+                            (seconds / 60) + " dk " + (seconds % 60) + " sek");
+                    } else {
+                        speedText.setText("Kasi: " + speed);
+                    }
+                } else {
+                    speedText.setText("Kasi: inasubiri mtandao...");
+                }
+                previousBytes[0] = downloaded;
+                previousTime[0] = now;
+
+                if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                    finished[0] = true;
+                    progressBar.setIndeterminate(false);
+                    progressBar.setProgress(100);
+                    statusText.setText("Download imekamilika!");
+                    sizeText.setText(formatDownloadSize(Math.max(0, downloaded)) +
+                        " • Imehifadhiwa kwenye Downloads");
+                    speedText.setText("BUJURA PLUS 2026");
+                    dialog.setButton(AlertDialog.BUTTON_NEGATIVE, "Funga",
+                        (d, which) -> dialog.dismiss());
+                    return;
+                } else if (status == DownloadManager.STATUS_FAILED) {
+                    finished[0] = true;
+                    int reason = cursor.getInt(cursor.getColumnIndexOrThrow(
+                        DownloadManager.COLUMN_REASON));
+                    statusText.setText("Download imeshindwa. Tafadhali jaribu tena.");
+                    speedText.setText("Hitilafu: " + reason);
+                    dialog.setButton(AlertDialog.BUTTON_NEGATIVE, "Funga",
+                        (d, which) -> dialog.dismiss());
+                    return;
+                } else if (status == DownloadManager.STATUS_PAUSED) {
+                    statusText.setText("Download imesimama kwa muda...");
+                } else {
+                    statusText.setText("Inapakua... " + (total > 0 ? percent + "%" : ""));
+                }
+            } catch (Exception e) {
+                statusText.setText("Imeshindwa kufuatilia download.");
+            }
+            updateHandler.postDelayed(poll[0], 700);
+        };
+        updateHandler.post(poll[0]);
     }
 
     private void loadSeries() {
