@@ -787,6 +787,140 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void showPackages() {
+        if (token.isEmpty()) {
+            toast("Ingia kwanza ili kununua kifurushi.");
+            return;
+        }
+        navigatePage("packages");
+        heading("Vifurushi vya BUJURA");
+        message("Inapakia vifurushi...");
+        request("/packages", "GET", null, true, data -> {
+            heading("Vifurushi vya BUJURA");
+            if (!data.optBoolean("success")) {
+                message(data.optString("message", "Imeshindikana kupakia vifurushi."));
+                return;
+            }
+            message("Download credits: " + data.optInt("credits", 0));
+            if (data.optBoolean("subscription_active")) {
+                message("⭐ Subscription yako iko active. Unaangalia na kudownload bila matangazo.");
+            }
+            JSONArray packages = data.optJSONArray("packages");
+            if (packages == null || packages.length() == 0) {
+                message("Hakuna vifurushi vinavyopatikana kwa sasa.");
+                return;
+            }
+            for (int i = 0; i < packages.length(); i++) {
+                JSONObject item = packages.optJSONObject(i);
+                if (item == null) continue;
+                final int packageId = item.optInt("id");
+                final String packageName = item.optString("name", "Package");
+                final int price = item.optInt("price");
+                final int days = item.optInt("duration_days");
+                final String kind = item.optString("package_type", "credits");
+                String detail = "TSh " + price;
+                if ("subscription".equals(kind)) {
+                    detail += " • " + days + " siku • Bila matangazo • Watch + Download unlimited";
+                } else {
+                    detail += " • " + item.optInt("download_limit") + " downloads";
+                }
+                card(packageName, detail, () ->
+                    showPackagePaymentDialog(packageId, packageName, price));
+            }
+            content.addView(button("Back to Account", this::showAccount));
+        });
+    }
+
+    private void showPackagePaymentDialog(int packageId, String packageName, int price) {
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(18, 8, 18, 8);
+
+        EditText phone = new EditText(this);
+        phone.setHint("Namba ya simu (07XXXXXXXX)");
+        phone.setInputType(3);
+        form.addView(phone);
+
+        Spinner provider = new Spinner(this);
+        String[] providers = {"M-Pesa", "HaloPesa"};
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(
+            this, android.R.layout.simple_spinner_item, providers);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        provider.setAdapter(adapter);
+        form.addView(provider);
+
+        new AlertDialog.Builder(this)
+            .setTitle(packageName + " • TSh " + price)
+            .setMessage("Chagua mtandao na weka namba utakayotumia kulipia.")
+            .setView(form)
+            .setPositiveButton("Endelea", (dialog, which) -> {
+                try {
+                    JSONObject body = new JSONObject();
+                    body.put("package_id", packageId);
+                    body.put("phone_number", phone.getText().toString().trim());
+                    body.put("provider", provider.getSelectedItem().toString());
+                    toast("Inaandaa ombi la malipo...");
+                    request("/packages/purchase", "POST", body, true, result -> {
+                        if (!result.optBoolean("success")) {
+                            toast(result.optString("message", "Malipo hayajaanzishwa."));
+                            return;
+                        }
+                        String reference = result.optString("reference", "");
+                        String details = "Tuma TSh " + result.optInt("amount")
+                            + " kupitia " + result.optString("provider")
+                            + "\nNamba ya kutuma: " + result.optString("recipient_number")
+                            + "\nJina: " + result.optString("recipient_name")
+                            + "\nReference: " + reference
+                            + "\n\nBaada ya kutuma pesa, weka Transaction ID uliyopokea.";
+                        new AlertDialog.Builder(this)
+                            .setTitle("Maelekezo ya Malipo")
+                            .setMessage(details)
+                            .setPositiveButton("Weka Transaction ID",
+                                (d, w) -> showPackageTransactionDialog(reference))
+                            .setNegativeButton("Baadaye", null)
+                            .show();
+                    });
+                } catch (Exception e) {
+                    toast("Imeshindikana kuanzisha malipo.");
+                }
+            })
+            .setNegativeButton("Ghairi", null)
+            .show();
+    }
+
+    private void showPackageTransactionDialog(String reference) {
+        EditText transactionId = new EditText(this);
+        transactionId.setHint("Provider Transaction ID");
+        transactionId.setSingleLine(true);
+        new AlertDialog.Builder(this)
+            .setTitle("Wasilisha Transaction ID")
+            .setMessage("Admin atathibitisha malipo kabla ya kuwasha kifurushi.")
+            .setView(transactionId)
+            .setPositiveButton("Wasilisha", (dialog, which) -> {
+                try {
+                    JSONObject body = new JSONObject();
+                    body.put("reference", reference);
+                    body.put("provider_transaction_id",
+                        transactionId.getText().toString().trim());
+                    request("/packages/submit-transaction-id", "POST", body, true, result -> {
+                        if (result.optBoolean("success")) {
+                            new AlertDialog.Builder(this)
+                                .setTitle("Imepokelewa")
+                                .setMessage(result.optString("message"))
+                                .setPositiveButton("Sawa", (d, w) -> showPackages())
+                                .show();
+                        } else {
+                            toast(result.optString("message", "Imeshindikana kuwasilisha ID."));
+                        }
+                    });
+                } catch (Exception e) {
+                    toast("Transaction ID si sahihi.");
+                }
+            })
+            .setNegativeButton("Ghairi", null)
+            .show();
+    }
+
     private void showAccount() {
         navigatePage("account");
         heading("My Account");
@@ -794,6 +928,7 @@ public class MainActivity extends Activity {
         if (!token.isEmpty()) {
             message("Logged in as: " + username);
             message("Role: " + role);
+            content.addView(button("💳 Nunua Kifurushi", this::showPackages));
 
             if ("admin".equals(role)) {
                 content.addView(button(
