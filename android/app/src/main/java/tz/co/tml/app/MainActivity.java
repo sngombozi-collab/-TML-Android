@@ -28,6 +28,14 @@ import android.content.SharedPreferences;
 import android.content.Intent;
 import android.net.Uri;
 import android.webkit.ValueCallback;
+import androidx.work.BackoffPolicy;
+import androidx.work.Constraints;
+import androidx.work.ExistingWorkPolicy;
+import androidx.work.NetworkType;
+import androidx.work.OneTimeWorkRequest;
+import androidx.work.WorkManager;
+import androidx.work.Data;
+import java.util.concurrent.TimeUnit;
 import org.json.*;
 import java.net.*;
 import java.io.*;
@@ -129,7 +137,7 @@ public class MainActivity extends Activity {
         try {
             JSONObject body = new JSONObject();
             body.put("install_id", getInstallId());
-            body.put("app_version", "1.0.0.8");
+            body.put("app_version", "1.0.0.9");
             request("/app/heartbeat", "POST", body, false, result -> {});
         } catch (Exception ignored) {}
     }
@@ -1285,26 +1293,48 @@ public class MainActivity extends Activity {
                 return;
             }
 
-            Intent service = new Intent(this, UploadService.class);
-            service.putExtra(UploadService.EXTRA_TOKEN, token);
-            service.putExtra(UploadService.EXTRA_URI, selectedMovieUri.toString());
-            service.putExtra(UploadService.EXTRA_TITLE, title);
-            service.putExtra(UploadService.EXTRA_DESCRIPTION,
-                uploadDescription.getText().toString().trim());
-            service.putExtra(UploadService.EXTRA_CATEGORY,
-                uploadCategory.getText().toString().trim());
-            service.putExtra(UploadService.EXTRA_PREMIUM,
-                uploadPremium.isChecked());
-
             try {
-                if (Build.VERSION.SDK_INT >= 26) {
-                    startForegroundService(service);
-                } else {
-                    startService(service);
-                }
-                toast("Upload imeanzishwa. Angalia notification.");
+                // Keep the document URI readable after the picker and app are closed.
+                getContentResolver().takePersistableUriPermission(
+                    selectedMovieUri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                );
+
+                Data input = new Data.Builder()
+                    .putString(UploadWorker.KEY_URI, selectedMovieUri.toString())
+                    .putString(UploadWorker.KEY_TITLE, title)
+                    .putString(UploadWorker.KEY_DESCRIPTION,
+                        uploadDescription.getText().toString().trim())
+                    .putString(UploadWorker.KEY_CATEGORY,
+                        uploadCategory.getText().toString().trim())
+                    .putBoolean(UploadWorker.KEY_PREMIUM,
+                        uploadPremium.isChecked())
+                    .build();
+
+                Constraints wifiOnly = new Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.UNMETERED)
+                    .build();
+
+                OneTimeWorkRequest upload = new OneTimeWorkRequest.Builder(UploadWorker.class)
+                    .setInputData(input)
+                    .setConstraints(wifiOnly)
+                    .setBackoffCriteria(
+                        BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS
+                    )
+                    .addTag("bujura-video-upload")
+                    .build();
+
+                WorkManager.getInstance(getApplicationContext())
+                    .beginUniqueWork(
+                        "bujura-upload-queue",
+                        ExistingWorkPolicy.APPEND_OR_REPLACE,
+                        upload
+                    )
+                    .enqueue();
+
+                toast("Video imewekwa Pending Uploads. Itaanza yenyewe ukiunganisha Wi-Fi; hutatumia bando.");
+                selectedMovieUri = null;
             } catch (Exception e) {
-                toast("Imeshindwa kuanza upload: " + e.getMessage());
+                toast("Imeshindwa kuweka video kwenye foleni: " + e.getMessage());
             }
         }));
 

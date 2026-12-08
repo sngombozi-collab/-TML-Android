@@ -1,6 +1,11 @@
 name: BUJURA Native APK
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "android/**"
+      - ".github/workflows/android-apk.yml"
   push:
     branches: [main]
     paths:

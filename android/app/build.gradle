@@ -10,8 +10,8 @@ android {
         applicationId 'tz.co.tml.app'
         minSdk 23
         targetSdk 35
-        versionCode 15
-        versionName '1.0.0.8'
+        versionCode 16
+        versionName '1.0.0.9'
     }
 
     signingConfigs {
@@ -36,4 +36,5 @@ dependencies {
     implementation "androidx.media3:media3-exoplayer:$media3_version"
     implementation "androidx.media3:media3-exoplayer-hls:$media3_version"
     implementation "androidx.media3:media3-ui:$media3_version"
+    implementation "androidx.work:work-runtime:2.10.1"
 }
