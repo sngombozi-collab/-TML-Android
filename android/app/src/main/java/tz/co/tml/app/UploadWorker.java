@@ -53,7 +53,7 @@ public class UploadWorker extends Worker {
         String uriText = getInputData().getString(KEY_URI);
         String title = getInputData().getString(KEY_TITLE);
         if (uriText == null || title == null || title.trim().isEmpty()) {
-            return Result.failure();
+            return completedWithError("Upload data is incomplete");
         }
 
         // Double guard: never send upload bytes over mobile data, even if a
@@ -63,7 +63,7 @@ public class UploadWorker extends Worker {
         String token = getApplicationContext()
             .getSharedPreferences(PREF, Context.MODE_PRIVATE)
             .getString("token", "");
-        if (token.isEmpty()) return Result.failure();
+        if (token.isEmpty()) return completedWithError("Admin login expired; log in again and re-add this video");
 
         try {
             setForegroundAsync(createForegroundInfo("Preparing " + title, 0, true)).get();
@@ -85,8 +85,16 @@ public class UploadWorker extends Worker {
                 return Result.retry();
             }
             updateNotification("Upload failed: " + safeMessage(e), 0, false);
-            return Result.failure();
+            // Mark this item as handled so one bad file does not block later queued uploads.
+            return completedWithError(safeMessage(e));
         }
+    }
+
+    private Result completedWithError(String message) {
+        return Result.success(new Data.Builder()
+            .putBoolean("upload_success", false)
+            .putString("upload_error", message)
+            .build());
     }
 
     private boolean isWifiConnected() {
