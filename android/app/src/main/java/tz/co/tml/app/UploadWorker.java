@@ -229,7 +229,7 @@ public class UploadWorker extends Worker {
         return "bujura_video";
     }
 
-    private ForegroundInfo createForegroundInfo(String text, int progress, boolean ongoing) {
+    private Notification createNotification(String text, int progress, boolean ongoing) {
         Context context = getApplicationContext();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
@@ -253,7 +253,11 @@ public class UploadWorker extends Worker {
             .setOnlyAlertOnce(true);
         if (ongoing && progress > 0) builder.setProgress(100, progress, false);
         else if (ongoing) builder.setProgress(0, 0, true);
-        Notification notification = builder.build();
+        return builder.build();
+    }
+
+    private ForegroundInfo createForegroundInfo(String text, int progress, boolean ongoing) {
+        Notification notification = createNotification(text, progress, ongoing);
         if (Build.VERSION.SDK_INT >= 29) {
             return new ForegroundInfo(
                 NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
@@ -266,7 +270,7 @@ public class UploadWorker extends Worker {
         NotificationManager manager = (NotificationManager)
             getApplicationContext().getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager != null) manager.notify(
-            NOTIFICATION_ID, createForegroundInfo(text, progress, ongoing).getNotification()
+            NOTIFICATION_ID, createNotification(text, progress, ongoing)
         );
     }
 
