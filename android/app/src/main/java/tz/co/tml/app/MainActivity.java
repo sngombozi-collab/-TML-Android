@@ -163,27 +163,22 @@ public class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
 
-        TextView header = text("BUJURA PLUS 2026", 23, WHITE);
-        header.setTypeface(null, Typeface.BOLD);
-        header.setGravity(Gravity.CENTER);
-        header.setBackgroundColor(BLUE);
-        root.addView(header);
-
-        TextView subtitle = text(
-            "Movies • Series • Live TV", 13, Color.LTGRAY
-        );
-        subtitle.setGravity(Gravity.CENTER);
-        root.addView(subtitle);
-
+        // Keep only a compact utility bar; the Railway website already provides
+        // its own BUJURA branding and page navigation.
         LinearLayout controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.HORIZONTAL);
-        controls.setGravity(Gravity.CENTER);
-        controls.setBackgroundColor(BLUE);
+        controls.setGravity(Gravity.CENTER_VERTICAL);
+        controls.setBackgroundColor(BG);
+        controls.setPadding(6, 2, 6, 2);
         backButton = button("← Back", this::goBack);
-        forwardButton = button("Forward →", this::goForward);
-        controls.addView(backButton, new LinearLayout.LayoutParams(0, 48, 1));
-        controls.addView(forwardButton, new LinearLayout.LayoutParams(0, 48, 1));
-        controls.addView(button("Reload", () -> { if (webView != null && "home".equals(currentPage)) webView.reload(); else renderCurrentPage(); }), new LinearLayout.LayoutParams(0, 48, 1));
+        backButton.setTextSize(12);
+        Button reloadButton = button("↻ Reload", () -> {
+            if (webView != null && "home".equals(currentPage)) webView.reload();
+            else renderCurrentPage();
+        });
+        reloadButton.setTextSize(12);
+        controls.addView(backButton, new LinearLayout.LayoutParams(0, 40, 1));
+        controls.addView(reloadButton, new LinearLayout.LayoutParams(0, 40, 1));
         root.addView(controls);
 
         pageScroll = new ScrollView(this);
