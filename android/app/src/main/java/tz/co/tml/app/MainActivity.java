@@ -1121,7 +1121,7 @@ public class MainActivity extends Activity {
         form.addView(phone);
 
         Spinner provider = new Spinner(this);
-        String[] providers = {"M-Pesa", "HaloPesa"};
+        String[] providers = {"Stakaba - M-Pesa", "Stakaba - Airtel Money", "Stakaba - Mixx by Yas", "Stakaba - HaloPesa", "M-Pesa (Manual)", "HaloPesa (Manual)"};
         ArrayAdapter<String> adapter = new ArrayAdapter<>(
             this, android.R.layout.simple_spinner_item, providers);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
@@ -1137,28 +1137,52 @@ public class MainActivity extends Activity {
                     JSONObject body = new JSONObject();
                     body.put("package_id", packageId);
                     body.put("phone_number", phone.getText().toString().trim());
-                    body.put("provider", provider.getSelectedItem().toString());
+                    String selectedProvider = provider.getSelectedItem().toString();
+                    boolean useStakaba = selectedProvider.startsWith("Stakaba - ");
                     toast("Inaandaa ombi la malipo...");
-                    request("/packages/purchase", "POST", body, true, result -> {
-                        if (!result.optBoolean("success")) {
-                            toast(result.optString("message", "Malipo hayajaanzishwa."));
-                            return;
-                        }
-                        String reference = result.optString("reference", "");
-                        String details = "Tuma TSh " + result.optInt("amount")
-                            + " kupitia " + result.optString("provider")
-                            + "\nNamba ya kutuma: " + result.optString("recipient_number")
-                            + "\nJina: " + result.optString("recipient_name")
-                            + "\nReference: " + reference
-                            + "\n\nBaada ya kutuma pesa, weka Transaction ID uliyopokea.";
-                        new AlertDialog.Builder(this)
-                            .setTitle("Maelekezo ya Malipo")
-                            .setMessage(details)
-                            .setPositiveButton("Weka Transaction ID",
-                                (d, w) -> showPackageTransactionDialog(reference))
-                            .setNegativeButton("Baadaye", null)
-                            .show();
-                    });
+                    if (useStakaba) {
+                        body.put("network", selectedProvider.substring("Stakaba - ".length()));
+                        request("/stakaba/collection", "POST", body, true, result -> {
+                            if (!result.optBoolean("success")) {
+                                toast(result.optString("message", "Malipo hayajaanzishwa."));
+                                return;
+                            }
+                            String details = "TSh " + result.optInt("amount")
+                                + " • " + result.optString("network")
+                                + "\nNamba: " + result.optString("phone_number")
+                                + "\nStakaba Reference: " + result.optString("provider_reference")
+                                + "\n\nAngalia simu yako, kisha thibitisha ombi kwa PIN ya mobile money. Kifurushi kitawezeshwa malipo yakithibitishwa.";
+                            new AlertDialog.Builder(this)
+                                .setTitle("Thibitisha Malipo")
+                                .setMessage(details)
+                                .setPositiveButton("Sawa", (d, w) -> showPackages())
+                                .show();
+                        });
+                    } else {
+                        String manualProvider = selectedProvider.startsWith("M-Pesa")
+                            ? "M-Pesa" : "HaloPesa";
+                        body.put("provider", manualProvider);
+                        request("/packages/purchase", "POST", body, true, result -> {
+                            if (!result.optBoolean("success")) {
+                                toast(result.optString("message", "Malipo hayajaanzishwa."));
+                                return;
+                            }
+                            String reference = result.optString("reference", "");
+                            String details = "Tuma TSh " + result.optInt("amount")
+                                + " kupitia " + result.optString("provider")
+                                + "\nNamba ya kutuma: " + result.optString("recipient_number")
+                                + "\nJina: " + result.optString("recipient_name")
+                                + "\nReference: " + reference
+                                + "\n\nBaada ya kutuma pesa, weka Transaction ID uliyopokea.";
+                            new AlertDialog.Builder(this)
+                                .setTitle("Maelekezo ya Malipo")
+                                .setMessage(details)
+                                .setPositiveButton("Weka Transaction ID",
+                                    (d, w) -> showPackageTransactionDialog(reference))
+                                .setNegativeButton("Baadaye", null)
+                                .show();
+                        });
+                    }
                 } catch (Exception e) {
                     toast("Imeshindikana kuanzisha malipo.");
                 }
