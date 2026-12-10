@@ -257,9 +257,35 @@ public class MainActivity extends Activity {
     }
 
     private void showSplashRetry() {
+        if (webView != null && homeLoadFailed) {
+            showOfflineHome();
+            return;
+        }
         if (splashLayer != null && splashRetryPanel != null) {
             splashRetryPanel.setVisibility(View.VISIBLE);
         }
+    }
+
+    private void showOfflineHome() {
+        if (webView != null && webView.getParent() instanceof android.view.ViewGroup) {
+            ((android.view.ViewGroup) webView.getParent()).removeView(webView);
+        }
+        ensureNativeContent();
+        currentPage = "home";
+        heading("BUJURA PLUS 2026");
+        TextView status = text("HAUNA INTERNET — UPO OFFLINE", 16, GOLD);
+        status.setTypeface(null, Typeface.BOLD);
+        content.addView(status);
+        message("App imefunguka bila internet. Unaweza kuangalia maudhui uliyopakua na yaliyohifadhiwa kwenye simu. Huduma za Live TV, streaming na taarifa mpya zinahitaji internet.");
+        card("Pakua ulizohifadhi", "Fungua sehemu ya mafaili yaliyopakuliwa kwenye simu.", () -> {
+            Intent intent = new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS);
+            try { startActivity(intent); } catch (Exception e) { toast("Imeshindwa kufungua Downloads."); }
+        });
+        card("Jaribu kuunganisha tena", "Internet ikirudi, fungua ukurasa wa BUJURA kutoka Railway.", () -> {
+            homeLoadFailed = false;
+            loadHome();
+        });
+        hideSplash();
     }
 
     private void ensureNativeContent() {
@@ -453,6 +479,8 @@ public class MainActivity extends Activity {
             settings.setMediaPlaybackRequiresUserGesture(false);
             settings.setLoadWithOverviewMode(true);
             settings.setUseWideViewPort(true);
+            // Prefer a previously cached page when the device is offline.
+            settings.setCacheMode(android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK);
 
             CookieManager.getInstance().setAcceptCookie(true);
             CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
@@ -515,7 +543,7 @@ public class MainActivity extends Activity {
                     super.onReceivedError(view, request, error);
                     if (request.isForMainFrame()) {
                         homeLoadFailed = true;
-                        showSplashRetry();
+                        showOfflineHome();
                     }
                 }
 
