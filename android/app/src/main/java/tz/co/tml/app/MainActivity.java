@@ -1097,7 +1097,9 @@ public class MainActivity extends Activity {
     }
 
     private void showPackages() {
-        if (token.isEmpty()) {
+        // Users may already be signed in through the embedded website WebView.
+        // Accept either the Native Bearer token or the active Flask session cookie.
+        if (!hasNativeOrWebSession()) {
             toast("Ingia kwanza ili kununua kifurushi.");
             return;
         }
