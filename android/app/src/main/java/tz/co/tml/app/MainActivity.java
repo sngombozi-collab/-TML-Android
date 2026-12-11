@@ -797,7 +797,20 @@ public class MainActivity extends Activity {
         request("/movies/" + movieId + "/download", "POST", body, true, data -> {
             dismissDownloadLoading();
             if (!data.optBoolean("success")) {
-                toast(data.optString("message", "Download imeshindikana."));
+                String failure = data.optString("message", "Download imeshindikana.");
+                String normalizedFailure = failure.toLowerCase(java.util.Locale.ROOT);
+                if (normalizedFailure.contains("huna download credits")
+                        || normalizedFailure.contains("nunua kifurushi kwanza")
+                        || normalizedFailure.contains("no download credits")) {
+                    new AlertDialog.Builder(this)
+                        .setTitle("Download credits zimeisha")
+                        .setMessage("Ili kupakua movie hii, chagua kifurushi na ukamilishe malipo kwanza.")
+                        .setPositiveButton("Nunua Kifurushi", (d, w) -> showPackages())
+                        .setNegativeButton("Ghairi", null)
+                        .show();
+                } else {
+                    toast(failure);
+                }
                 return;
             }
             String url = data.optString("download_url", "");
