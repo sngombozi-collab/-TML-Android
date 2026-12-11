@@ -783,7 +783,7 @@ public class MainActivity extends Activity {
                 pendingDownloadMovieTitle = title;
                 new AlertDialog.Builder(this)
                     .setTitle("Download credits zimeisha")
-                    .setMessage(title + "\\nHuna credit ya kutosha. Chagua kifurushi ili ulipe kupitia Stakaba na urudi kupakua movie hii.")
+                    .setMessage(title + "\nHuna credit ya kutosha. Chagua kifurushi ili ulipe kupitia Stakaba na urudi kupakua movie hii.")
                     .setPositiveButton("Nunua Kifurushi", (dialog, which) -> showPackages())
                     .setNegativeButton("Ghairi", null)
                     .show();
