@@ -73,6 +73,9 @@ public class MainActivity extends Activity {
     private final Handler updateHandler = new Handler(Looper.getMainLooper());
     private AlertDialog movieDownloadDialog;
     private AlertDialog downloadLoadingDialog;
+    // Preserve the requested movie while the user purchases download credits.
+    private int pendingDownloadMovieId = 0;
+    private String pendingDownloadMovieTitle = "";
     private TextView movieDownloadStatus, movieDownloadSpeed;
     private ProgressBar movieDownloadProgress;
     private Button moviePauseButton, movieResumeButton, movieCancelButton;
@@ -774,6 +777,18 @@ public class MainActivity extends Activity {
             }
             String mode = data.optString("download_mode", "credit");
             int credits = data.optInt("credits", 0);
+            boolean subscriptionActive = data.optBoolean("subscription_active", false);
+            if ("credit".equalsIgnoreCase(mode) && credits < 1 && !subscriptionActive) {
+                pendingDownloadMovieId = movieId;
+                pendingDownloadMovieTitle = title;
+                new AlertDialog.Builder(this)
+                    .setTitle("Download credits zimeisha")
+                    .setMessage(title + "\\nHuna credit ya kutosha. Chagua kifurushi ili ulipe kupitia Stakaba na urudi kupakua movie hii.")
+                    .setPositiveButton("Nunua Kifurushi", (dialog, which) -> showPackages())
+                    .setNegativeButton("Ghairi", null)
+                    .show();
+                return;
+            }
             AlertDialog qualityDialog = new AlertDialog.Builder(this)
                 .setTitle("CHAGUA UBORA WA VIDEO")
                 .setMessage(title + "\nCredits zilizopo: " + credits
@@ -802,6 +817,8 @@ public class MainActivity extends Activity {
                 if (normalizedFailure.contains("huna download credits")
                         || normalizedFailure.contains("nunua kifurushi kwanza")
                         || normalizedFailure.contains("no download credits")) {
+                    pendingDownloadMovieId = movieId;
+                    pendingDownloadMovieTitle = title;
                     new AlertDialog.Builder(this)
                         .setTitle("Download credits zimeisha")
                         .setMessage("Ili kupakua movie hii, chagua kifurushi na ukamilishe malipo kwanza.")
@@ -1222,7 +1239,17 @@ public class MainActivity extends Activity {
                 new AlertDialog.Builder(this)
                     .setTitle("Malipo yamethibitishwa")
                     .setMessage(message + "\nKifurushi chako kimewezeshwa.")
-                    .setPositiveButton("Endelea", (d, w) -> showPackages())
+                    .setPositiveButton("Endelea", (d, w) -> {
+                        if (pendingDownloadMovieId > 0) {
+                            int movieId = pendingDownloadMovieId;
+                            String movieTitle = pendingDownloadMovieTitle;
+                            pendingDownloadMovieId = 0;
+                            pendingDownloadMovieTitle = "";
+                            showMovieDownloadQualities(movieId, movieTitle);
+                        } else {
+                            showPackages();
+                        }
+                    })
                     .show();
             } else {
                 new AlertDialog.Builder(this)
