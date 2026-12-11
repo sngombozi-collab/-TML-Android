@@ -781,27 +781,29 @@ public class MainActivity extends Activity {
             if ("credit".equalsIgnoreCase(mode) && credits < 1 && !subscriptionActive) {
                 pendingDownloadMovieId = movieId;
                 pendingDownloadMovieTitle = title;
-                new AlertDialog.Builder(this)
-                    .setTitle("Download credits zimeisha")
-                    .setMessage(title + "\nHuna credit ya kutosha. Chagua kifurushi ili ulipe kupitia Stakaba na urudi kupakua movie hii.")
-                    .setPositiveButton("Nunua Kifurushi", (dialog, which) -> showPackages())
-                    .setNegativeButton("Ghairi", null)
-                    .show();
+                showPackages();
                 return;
             }
-            AlertDialog qualityDialog = new AlertDialog.Builder(this)
-                .setTitle("CHAGUA UBORA WA VIDEO")
-                .setMessage(title + "\nCredits zilizopo: " + credits
-                    + ("free".equals(mode) ? "\nDownload ni bure." : "\nKila download hutumia credit 1."))
-                .setItems(labels, (dialog, which) ->
-                    requestMovieDownload(movieId, title, values[which]))
-                .setNegativeButton("Ghairi", null)
-                .create();
-            qualityDialog.show();
-            styleDownloadDialog(qualityDialog);
-            qualityDialog.getListView().setBackgroundColor(PANEL);
-            qualityDialog.getListView().setDivider(new ColorDrawable(Color.rgb(43, 63, 91)));
-            qualityDialog.getListView().setDividerHeight(1);
+
+            // The requested flow starts downloading immediately when a credit is available.
+            // Prefer the original quality; otherwise use the first server-provided option.
+            String selectedQuality = "original";
+            boolean originalAvailable = false;
+            for (String quality : values) {
+                if ("original".equalsIgnoreCase(quality)) {
+                    originalAvailable = true;
+                    break;
+                }
+            }
+            if (!originalAvailable) {
+                for (String quality : values) {
+                    if (quality != null && !quality.trim().isEmpty()) {
+                        selectedQuality = quality;
+                        break;
+                    }
+                }
+            }
+            requestMovieDownload(movieId, title, selectedQuality);
         });
     }
 
