@@ -1147,15 +1147,17 @@ public class MainActivity extends Activity {
                                 toast(result.optString("message", "Malipo hayajaanzishwa."));
                                 return;
                             }
+                            String localReference = result.optString("reference", "");
                             String details = "TSh " + result.optInt("amount")
                                 + " • " + result.optString("network")
                                 + "\nNamba: " + result.optString("phone_number")
                                 + "\nStakaba Reference: " + result.optString("provider_reference")
-                                + "\n\nAngalia simu yako, kisha thibitisha ombi kwa PIN ya mobile money. Kifurushi kitawezeshwa malipo yakithibitishwa.";
+                                + "\n\nAngalia simu yako, kisha thibitisha ombi kwa PIN ya mobile money. Kifurushi kitawezeshwa Stakaba ikithibitisha malipo.";
                             new AlertDialog.Builder(this)
                                 .setTitle("Thibitisha Malipo")
                                 .setMessage(details)
-                                .setPositiveButton("Sawa", (d, w) -> showPackages())
+                                .setPositiveButton("Angalia malipo", (d, w) -> checkStakabaPayment(localReference))
+                                .setNegativeButton("Baadaye", (d, w) -> showPackages())
                                 .show();
                         });
                     } else {
@@ -1189,6 +1191,35 @@ public class MainActivity extends Activity {
             })
             .setNegativeButton("Ghairi", null)
             .show();
+    }
+
+    private void checkStakabaPayment(String reference) {
+        if (reference == null || reference.trim().isEmpty()) {
+            toast("BUJURA payment reference haijapatikana.");
+            return;
+        }
+        JSONObject body = new JSONObject();
+        try { body.put("reference", reference); } catch (Exception ignored) {}
+        showDownloadLoading("Inathibitisha malipo ya Stakaba...");
+        request("/stakaba/status", "POST", body, true, result -> {
+            dismissDownloadLoading();
+            String status = result.optString("status", "pending");
+            String message = result.optString("message", "Hali ya malipo haijapatikana.");
+            if (result.optBoolean("success") && "verified".equalsIgnoreCase(status)) {
+                new AlertDialog.Builder(this)
+                    .setTitle("Malipo yamethibitishwa")
+                    .setMessage(message + "\nKifurushi chako kimewezeshwa.")
+                    .setPositiveButton("Endelea", (d, w) -> showPackages())
+                    .show();
+            } else {
+                new AlertDialog.Builder(this)
+                    .setTitle("Malipo bado yanasubiri")
+                    .setMessage(message)
+                    .setPositiveButton("Angalia tena", (d, w) -> checkStakabaPayment(reference))
+                    .setNegativeButton("Baadaye", (d, w) -> showPackages())
+                    .show();
+            }
+        });
     }
 
     private void showPackageTransactionDialog(String reference) {
