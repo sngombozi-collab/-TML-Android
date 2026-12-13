@@ -75,6 +75,16 @@ public class MainActivity extends Activity {
     private AlertDialog downloadLoadingDialog;
     // Preserve the requested movie while the user purchases download credits.
     private int pendingDownloadMovieId = 0;
+    private boolean stakabaCheckInFlight = false;
+    private final Runnable stakabaPollRunnable = new Runnable() {
+        @Override public void run() {
+            SharedPreferences prefs = getSharedPreferences(PREF, MODE_PRIVATE);
+            String reference = prefs.getString("pending_stakaba_reference", "");
+            if (!reference.isEmpty() && !token.isEmpty()) {
+                checkStakabaPayment(reference);
+            }
+        }
+    };
     private String pendingDownloadMovieTitle = "";
     private TextView movieDownloadStatus, movieDownloadSpeed;
     private ProgressBar movieDownloadProgress;
@@ -132,7 +142,7 @@ public class MainActivity extends Activity {
         try {
             JSONObject body = new JSONObject();
             body.put("install_id", getInstallId());
-            body.put("app_version", "1.0.1.1");
+            body.put("app_version", getPackageManager().getPackageInfo(getPackageName(), 0).versionName);
             request("/app/heartbeat", "POST", body, false, result -> {});
         } catch (Exception ignored) {}
     }
@@ -511,6 +521,26 @@ public class MainActivity extends Activity {
                     }
                 } catch (Exception ignored) {
                     // Preserve the existing direct-download fallback for other links.
+                }
+                // Never allow a raw video/storage URL to fall through to DownloadManager.
+                // Movie files must be issued by the authenticated /movies/{id}/download API,
+                // which enforces credits/subscription on the server before returning a URL.
+                try {
+                    String candidateName = URLUtil.guessFileName(url, contentDisposition, mimeType);
+                    String lowerName = candidateName == null ? "" : candidateName.toLowerCase(java.util.Locale.ROOT);
+                    String lowerPath = android.net.Uri.parse(url).getPath();
+                    lowerPath = lowerPath == null ? "" : lowerPath.toLowerCase(java.util.Locale.ROOT);
+                    String lowerMime = mimeType == null ? "" : mimeType.toLowerCase(java.util.Locale.ROOT);
+                    boolean isVideoFile = lowerMime.startsWith("video/")
+                        || lowerName.matches(".*\\\\.(mp4|m4v|mkv|webm|avi|mov|mpeg|mpg|3gp)$")
+                        || lowerPath.matches(".*\\\\.(mp4|m4v|mkv|webm|avi|mov|mpeg|mpg|3gp)$");
+                    if (isVideoFile) {
+                        toast("Download ya movie lazima ipitie kitufe cha BUJURA ili credits zikaguliwe.");
+                        return;
+                    }
+                } catch (Exception ignored) {
+                    toast("Download ya moja kwa moja imezuiwa. Tumia kitufe cha Download cha movie.");
+                    return;
                 }
                 try {
                     String fileName = URLUtil.guessFileName(url, contentDisposition, mimeType);
@@ -1173,9 +1203,9 @@ public class MainActivity extends Activity {
                 priceView.setTypeface(null, Typeface.BOLD);
                 tile.addView(priceView);
 
-                String details = "subscription".equalsIgnoreCase(kind)
-                    ? days + " siku • Bila matangazo • Watch + Download unlimited"
-                    : downloads + " downloads";
+                String details = downloads < 0
+                    ? "Downloads: Unlimited"
+                    : "Downloads: " + downloads;
                 tile.addView(text(details, 13, Color.LTGRAY));
 
                 Button choose = button("CHAGUA KIFURUSHI", () ->
@@ -1203,76 +1233,117 @@ public class MainActivity extends Activity {
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(18, 8, 18, 8);
 
+        TextView networkHeading = text("CHAGUA MTANDAO WA MALIPO", 14, WHITE);
+        networkHeading.setTypeface(null, Typeface.BOLD);
+        form.addView(networkHeading);
+
+        final String[] networkNames = {
+            "M-Pesa", "Airtel Money", "Mixx by Yas", "HaloPesa"
+        };
+        final String[] networkInitials = {"M", "A", "Y", "H"};
+        final int[] networkColors = {
+            Color.rgb(220, 25, 45),
+            Color.rgb(235, 35, 45),
+            Color.rgb(95, 45, 160),
+            Color.rgb(245, 145, 25)
+        };
+        final int[] selectedNetwork = {0};
+        final LinearLayout[] networkCards = new LinearLayout[4];
+
+        LinearLayout firstRow = new LinearLayout(this);
+        firstRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout secondRow = new LinearLayout(this);
+        secondRow.setOrientation(LinearLayout.HORIZONTAL);
+
+        for (int i = 0; i < networkNames.length; i++) {
+            final int index = i;
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setGravity(Gravity.CENTER);
+            card.setPadding(8, 12, 8, 12);
+
+            TextView icon = new TextView(this);
+            icon.setText(networkInitials[i]);
+            icon.setTextSize(21);
+            icon.setTextColor(Color.WHITE);
+            icon.setTypeface(null, Typeface.BOLD);
+            icon.setGravity(Gravity.CENTER);
+            android.graphics.drawable.GradientDrawable iconBg =
+                new android.graphics.drawable.GradientDrawable();
+            iconBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            iconBg.setColor(networkColors[i]);
+            icon.setBackground(iconBg);
+            card.addView(icon, new LinearLayout.LayoutParams(52, 52));
+
+            TextView name = text(networkNames[i], 13, WHITE);
+            name.setGravity(Gravity.CENTER);
+            name.setTypeface(null, Typeface.BOLD);
+            card.addView(name);
+
+            LinearLayout.LayoutParams cardLp =
+                new LinearLayout.LayoutParams(0, -2, 1);
+            cardLp.setMargins(4, 5, 4, 5);
+            card.setBackground(makeNetworkCardBackground(i == 0));
+            card.setOnClickListener(v -> {
+                selectedNetwork[0] = index;
+                for (int j = 0; j < networkCards.length; j++) {
+                    networkCards[j].setBackground(
+                        makeNetworkCardBackground(j == selectedNetwork[0]));
+                }
+            });
+            networkCards[i] = card;
+            if (i < 2) firstRow.addView(card, cardLp);
+            else secondRow.addView(card, cardLp);
+        }
+        form.addView(firstRow);
+        form.addView(secondRow);
+
         EditText phone = new EditText(this);
         phone.setHint("Namba ya simu (07XXXXXXXX)");
         phone.setInputType(3);
         form.addView(phone);
 
-        Spinner provider = new Spinner(this);
-        String[] providers = {"Stakaba - M-Pesa", "Stakaba - Airtel Money", "Stakaba - Mixx by Yas", "Stakaba - HaloPesa", "M-Pesa (Manual)", "HaloPesa (Manual)"};
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(
-            this, android.R.layout.simple_spinner_item, providers);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        provider.setAdapter(adapter);
-        form.addView(provider);
-
         new AlertDialog.Builder(this)
             .setTitle(packageName + " • TSh " + price)
-            .setMessage("Chagua mtandao na weka namba utakayotumia kulipia.")
+            .setMessage("Chagua logo ya mtandao, kisha weka namba ya simu.")
             .setView(form)
             .setPositiveButton("Endelea", (dialog, which) -> {
                 try {
+                    String phoneNumber = phone.getText().toString().trim();
+                    if (phoneNumber.isEmpty()) {
+                        toast("Weka namba ya simu kwanza.");
+                        return;
+                    }
                     JSONObject body = new JSONObject();
                     body.put("package_id", packageId);
-                    body.put("phone_number", phone.getText().toString().trim());
-                    String selectedProvider = provider.getSelectedItem().toString();
-                    boolean useStakaba = selectedProvider.startsWith("Stakaba - ");
-                    toast("Inaandaa ombi la malipo...");
-                    if (useStakaba) {
-                        body.put("network", selectedProvider.substring("Stakaba - ".length()));
-                        request("/stakaba/collection", "POST", body, true, result -> {
-                            if (!result.optBoolean("success")) {
-                                toast(result.optString("message", "Malipo hayajaanzishwa."));
-                                return;
-                            }
-                            String localReference = result.optString("reference", "");
-                            String details = "TSh " + result.optInt("amount")
-                                + " • " + result.optString("network")
-                                + "\nNamba: " + result.optString("phone_number")
-                                + "\nStakaba Reference: " + result.optString("provider_reference")
-                                + "\n\nAngalia simu yako, kisha thibitisha ombi kwa PIN ya mobile money. Kifurushi kitawezeshwa Stakaba ikithibitisha malipo.";
-                            new AlertDialog.Builder(this)
-                                .setTitle("Thibitisha Malipo")
-                                .setMessage(details)
-                                .setPositiveButton("Angalia malipo", (d, w) -> checkStakabaPayment(localReference))
-                                .setNegativeButton("Baadaye", (d, w) -> showPackages())
-                                .show();
-                        });
-                    } else {
-                        String manualProvider = selectedProvider.startsWith("M-Pesa")
-                            ? "M-Pesa" : "HaloPesa";
-                        body.put("provider", manualProvider);
-                        request("/packages/purchase", "POST", body, true, result -> {
-                            if (!result.optBoolean("success")) {
-                                toast(result.optString("message", "Malipo hayajaanzishwa."));
-                                return;
-                            }
-                            String reference = result.optString("reference", "");
-                            String details = "Tuma TSh " + result.optInt("amount")
-                                + " kupitia " + result.optString("provider")
-                                + "\nNamba ya kutuma: " + result.optString("recipient_number")
-                                + "\nJina: " + result.optString("recipient_name")
-                                + "\nReference: " + reference
-                                + "\n\nBaada ya kutuma pesa, weka Transaction ID uliyopokea.";
-                            new AlertDialog.Builder(this)
-                                .setTitle("Maelekezo ya Malipo")
-                                .setMessage(details)
-                                .setPositiveButton("Weka Transaction ID",
-                                    (d, w) -> showPackageTransactionDialog(reference))
-                                .setNegativeButton("Baadaye", null)
-                                .show();
-                        });
-                    }
+                    body.put("phone_number", phoneNumber);
+
+                    body.put("network", networkNames[selectedNetwork[0]]);
+                    toast("Inaandaa ombi la malipo kupitia Stakaba...");
+                    request("/stakaba/collection", "POST", body, true, result -> {
+                        if (!result.optBoolean("success")) {
+                            toast(result.optString("message", "Malipo hayajaanzishwa."));
+                            return;
+                        }
+                        String localReference = result.optString("reference", "");
+                        if (!localReference.isEmpty()) {
+                            getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                                .putString("pending_stakaba_reference", localReference).apply();
+                            updateHandler.removeCallbacks(stakabaPollRunnable);
+                            updateHandler.postDelayed(stakabaPollRunnable, 5000);
+                        }
+                        String details = "TSh " + result.optInt("amount")
+                            + " • " + result.optString("network")
+                            + "\nNamba: " + result.optString("phone_number")
+                            + "\nStakaba Reference: " + result.optString("provider_reference")
+                            + "\n\nAngalia simu yako, kisha thibitisha ombi kwa PIN ya mobile money. Kifurushi kitawezeshwa Stakaba ikithibitisha malipo.";
+                        new AlertDialog.Builder(this)
+                            .setTitle("Thibitisha Malipo")
+                            .setMessage(details)
+                            .setPositiveButton("Angalia malipo", (d, w) -> checkStakabaPayment(localReference))
+                            .setNegativeButton("Baadaye", (d, w) -> showPackages())
+                            .show();
+                    });
                 } catch (Exception e) {
                     toast("Imeshindikana kuanzisha malipo.");
                 }
@@ -1281,22 +1352,33 @@ public class MainActivity extends Activity {
             .show();
     }
 
+    private android.graphics.drawable.GradientDrawable makeNetworkCardBackground(boolean selected) {
+        android.graphics.drawable.GradientDrawable background =
+            new android.graphics.drawable.GradientDrawable();
+        background.setColor(Color.rgb(23, 39, 65));
+        background.setCornerRadius(18);
+        background.setStroke(selected ? 3 : 1,
+            selected ? GOLD : Color.rgb(70, 88, 115));
+        return background;
+    }
+
     private void checkStakabaPayment(String reference) {
-        if (reference == null || reference.trim().isEmpty()) {
-            toast("BUJURA payment reference haijapatikana.");
-            return;
-        }
+        if (reference == null || reference.trim().isEmpty() || stakabaCheckInFlight) return;
+        stakabaCheckInFlight = true;
         JSONObject body = new JSONObject();
         try { body.put("reference", reference); } catch (Exception ignored) {}
-        showDownloadLoading("Inathibitisha malipo ya Stakaba...");
         request("/stakaba/status", "POST", body, true, result -> {
-            dismissDownloadLoading();
+            stakabaCheckInFlight = false;
             String status = result.optString("status", "pending");
             String message = result.optString("message", "Hali ya malipo haijapatikana.");
             if (result.optBoolean("success") && "verified".equalsIgnoreCase(status)) {
+                updateHandler.removeCallbacks(stakabaPollRunnable);
+                getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                    .remove("pending_stakaba_reference").apply();
+                dismissDownloadLoading();
                 new AlertDialog.Builder(this)
                     .setTitle("Malipo yamethibitishwa")
-                    .setMessage(message + "\nKifurushi chako kimewezeshwa.")
+                    .setMessage(message + "\nKifurushi chako kimewezeshwa na salio limesasishwa.")
                     .setPositiveButton("Endelea", (d, w) -> {
                         if (pendingDownloadMovieId > 0) {
                             int movieId = pendingDownloadMovieId;
@@ -1310,12 +1392,8 @@ public class MainActivity extends Activity {
                     })
                     .show();
             } else {
-                new AlertDialog.Builder(this)
-                    .setTitle("Malipo bado yanasubiri")
-                    .setMessage(message)
-                    .setPositiveButton("Angalia tena", (d, w) -> checkStakabaPayment(reference))
-                    .setNegativeButton("Baadaye", (d, w) -> showPackages())
-                    .show();
+                updateHandler.removeCallbacks(stakabaPollRunnable);
+                updateHandler.postDelayed(stakabaPollRunnable, 7000);
             }
         });
     }
@@ -1723,6 +1801,12 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         sendInstallHeartbeat();
+        updateHandler.removeCallbacks(stakabaPollRunnable);
+        String pendingPayment = getSharedPreferences(PREF, MODE_PRIVATE)
+            .getString("pending_stakaba_reference", "");
+        if (!pendingPayment.isEmpty() && !token.isEmpty()) {
+            updateHandler.postDelayed(stakabaPollRunnable, 1200);
+        }
         updateHandler.removeCallbacks(heartbeatRunnable);
         updateHandler.postDelayed(heartbeatRunnable, 120000);
         if (pendingInstallUri != null &&
@@ -1734,6 +1818,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         updateHandler.removeCallbacks(heartbeatRunnable);
+        updateHandler.removeCallbacks(stakabaPollRunnable);
         super.onPause();
     }
 
