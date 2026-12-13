@@ -75,6 +75,16 @@ public class MainActivity extends Activity {
     private AlertDialog downloadLoadingDialog;
     // Preserve the requested movie while the user purchases download credits.
     private int pendingDownloadMovieId = 0;
+    private boolean stakabaCheckInFlight = false;
+    private final Runnable stakabaPollRunnable = new Runnable() {
+        @Override public void run() {
+            SharedPreferences prefs = getSharedPreferences(PREF, MODE_PRIVATE);
+            String reference = prefs.getString("pending_stakaba_reference", "");
+            if (!reference.isEmpty() && !token.isEmpty()) {
+                checkStakabaPayment(reference);
+            }
+        }
+    };
     private String pendingDownloadMovieTitle = "";
     private TextView movieDownloadStatus, movieDownloadSpeed;
     private ProgressBar movieDownloadProgress;
@@ -1296,6 +1306,12 @@ public class MainActivity extends Activity {
                             return;
                         }
                         String localReference = result.optString("reference", "");
+                        if (!localReference.isEmpty()) {
+                            getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                                .putString("pending_stakaba_reference", localReference).apply();
+                            updateHandler.removeCallbacks(stakabaPollRunnable);
+                            updateHandler.postDelayed(stakabaPollRunnable, 5000);
+                        }
                         String details = "TSh " + result.optInt("amount")
                             + " • " + result.optString("network")
                             + "\nNamba: " + result.optString("phone_number")
@@ -1327,21 +1343,22 @@ public class MainActivity extends Activity {
     }
 
     private void checkStakabaPayment(String reference) {
-        if (reference == null || reference.trim().isEmpty()) {
-            toast("BUJURA payment reference haijapatikana.");
-            return;
-        }
+        if (reference == null || reference.trim().isEmpty() || stakabaCheckInFlight) return;
+        stakabaCheckInFlight = true;
         JSONObject body = new JSONObject();
         try { body.put("reference", reference); } catch (Exception ignored) {}
-        showDownloadLoading("Inathibitisha malipo ya Stakaba...");
         request("/stakaba/status", "POST", body, true, result -> {
-            dismissDownloadLoading();
+            stakabaCheckInFlight = false;
             String status = result.optString("status", "pending");
             String message = result.optString("message", "Hali ya malipo haijapatikana.");
             if (result.optBoolean("success") && "verified".equalsIgnoreCase(status)) {
+                updateHandler.removeCallbacks(stakabaPollRunnable);
+                getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                    .remove("pending_stakaba_reference").apply();
+                dismissDownloadLoading();
                 new AlertDialog.Builder(this)
                     .setTitle("Malipo yamethibitishwa")
-                    .setMessage(message + "\nKifurushi chako kimewezeshwa.")
+                    .setMessage(message + "\nKifurushi chako kimewezeshwa na salio limesasishwa.")
                     .setPositiveButton("Endelea", (d, w) -> {
                         if (pendingDownloadMovieId > 0) {
                             int movieId = pendingDownloadMovieId;
@@ -1355,12 +1372,8 @@ public class MainActivity extends Activity {
                     })
                     .show();
             } else {
-                new AlertDialog.Builder(this)
-                    .setTitle("Malipo bado yanasubiri")
-                    .setMessage(message)
-                    .setPositiveButton("Angalia tena", (d, w) -> checkStakabaPayment(reference))
-                    .setNegativeButton("Baadaye", (d, w) -> showPackages())
-                    .show();
+                updateHandler.removeCallbacks(stakabaPollRunnable);
+                updateHandler.postDelayed(stakabaPollRunnable, 7000);
             }
         });
     }
@@ -1768,6 +1781,12 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         sendInstallHeartbeat();
+        updateHandler.removeCallbacks(stakabaPollRunnable);
+        String pendingPayment = getSharedPreferences(PREF, MODE_PRIVATE)
+            .getString("pending_stakaba_reference", "");
+        if (!pendingPayment.isEmpty() && !token.isEmpty()) {
+            updateHandler.postDelayed(stakabaPollRunnable, 1200);
+        }
         updateHandler.removeCallbacks(heartbeatRunnable);
         updateHandler.postDelayed(heartbeatRunnable, 120000);
         if (pendingInstallUri != null &&
@@ -1779,6 +1798,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         updateHandler.removeCallbacks(heartbeatRunnable);
+        updateHandler.removeCallbacks(stakabaPollRunnable);
         super.onPause();
     }
 
