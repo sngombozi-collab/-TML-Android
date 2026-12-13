@@ -522,6 +522,26 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) {
                     // Preserve the existing direct-download fallback for other links.
                 }
+                // Never allow a raw video/storage URL to fall through to DownloadManager.
+                // Movie files must be issued by the authenticated /movies/{id}/download API,
+                // which enforces credits/subscription on the server before returning a URL.
+                try {
+                    String candidateName = URLUtil.guessFileName(url, contentDisposition, mimeType);
+                    String lowerName = candidateName == null ? "" : candidateName.toLowerCase(java.util.Locale.ROOT);
+                    String lowerPath = android.net.Uri.parse(url).getPath();
+                    lowerPath = lowerPath == null ? "" : lowerPath.toLowerCase(java.util.Locale.ROOT);
+                    String lowerMime = mimeType == null ? "" : mimeType.toLowerCase(java.util.Locale.ROOT);
+                    boolean isVideoFile = lowerMime.startsWith("video/")
+                        || lowerName.matches(".*\\\\.(mp4|m4v|mkv|webm|avi|mov|mpeg|mpg|3gp)$")
+                        || lowerPath.matches(".*\\\\.(mp4|m4v|mkv|webm|avi|mov|mpeg|mpg|3gp)$");
+                    if (isVideoFile) {
+                        toast("Download ya movie lazima ipitie kitufe cha BUJURA ili credits zikaguliwe.");
+                        return;
+                    }
+                } catch (Exception ignored) {
+                    toast("Download ya moja kwa moja imezuiwa. Tumia kitufe cha Download cha movie.");
+                    return;
+                }
                 try {
                     String fileName = URLUtil.guessFileName(url, contentDisposition, mimeType);
                     startControlledDownload(url, fileName,
