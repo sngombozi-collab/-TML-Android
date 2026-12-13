@@ -80,7 +80,9 @@ public class MainActivity extends Activity {
         @Override public void run() {
             SharedPreferences prefs = getSharedPreferences(PREF, MODE_PRIVATE);
             String reference = prefs.getString("pending_stakaba_reference", "");
-            if (!reference.isEmpty() && !token.isEmpty()) {
+            if (!reference.isEmpty()) {
+                // A valid WebView session cookie can authorize payment status
+                // checks even when the user signed in through the website.
                 checkStakabaPayment(reference);
             }
         }
@@ -119,6 +121,8 @@ public class MainActivity extends Activity {
         token = p.getString("token", "");
         username = p.getString("username", "");
         role = p.getString("role", "guest");
+        pendingDownloadMovieId = p.getInt("pending_download_movie_id", 0);
+        pendingDownloadMovieTitle = p.getString("pending_download_movie_title", "");
         registerDownloadReceiver();
 
         buildHome();
@@ -811,6 +815,9 @@ public class MainActivity extends Activity {
             if ("credit".equalsIgnoreCase(mode) && credits < 1 && !subscriptionActive) {
                 pendingDownloadMovieId = movieId;
                 pendingDownloadMovieTitle = title;
+                getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                    .putInt("pending_download_movie_id", movieId)
+                    .putString("pending_download_movie_title", title).apply();
                 showPackages();
                 return;
             }
@@ -851,6 +858,9 @@ public class MainActivity extends Activity {
                         || normalizedFailure.contains("no download credits")) {
                     pendingDownloadMovieId = movieId;
                     pendingDownloadMovieTitle = title;
+                    getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                        .putInt("pending_download_movie_id", movieId)
+                        .putString("pending_download_movie_title", title).apply();
                     new AlertDialog.Builder(this)
                         .setTitle("Download credits zimeisha")
                         .setMessage("Ili kupakua movie hii, chagua kifurushi na ukamilishe malipo kwanza.")
@@ -1240,12 +1250,9 @@ public class MainActivity extends Activity {
         final String[] networkNames = {
             "M-Pesa", "Airtel Money", "Mixx by Yas", "HaloPesa"
         };
-        final String[] networkInitials = {"M", "A", "Y", "H"};
-        final int[] networkColors = {
-            Color.rgb(220, 25, 45),
-            Color.rgb(235, 35, 45),
-            Color.rgb(95, 45, 160),
-            Color.rgb(245, 145, 25)
+        // Load each provider's real website brand mark; no emoji or letter badges.
+        final String[] networkLogoDomains = {
+            "vodacom.co.tz", "airtelmoney.tz", "mixx.co.tz", "halopesa.co.tz"
         };
         final int[] selectedNetwork = {0};
         final LinearLayout[] networkCards = new LinearLayout[4];
@@ -1262,18 +1269,16 @@ public class MainActivity extends Activity {
             card.setGravity(Gravity.CENTER);
             card.setPadding(8, 12, 8, 12);
 
-            TextView icon = new TextView(this);
-            icon.setText(networkInitials[i]);
-            icon.setTextSize(21);
-            icon.setTextColor(Color.WHITE);
-            icon.setTypeface(null, Typeface.BOLD);
-            icon.setGravity(Gravity.CENTER);
-            android.graphics.drawable.GradientDrawable iconBg =
+            ImageView icon = new ImageView(this);
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            icon.setPadding(5, 5, 5, 5);
+            android.graphics.drawable.GradientDrawable logoBg =
                 new android.graphics.drawable.GradientDrawable();
-            iconBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-            iconBg.setColor(networkColors[i]);
-            icon.setBackground(iconBg);
-            card.addView(icon, new LinearLayout.LayoutParams(52, 52));
+            logoBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            logoBg.setColor(Color.WHITE);
+            icon.setBackground(logoBg);
+            card.addView(icon, new LinearLayout.LayoutParams(58, 58));
+            loadNetworkLogo(icon, networkLogoDomains[i]);
 
             TextView name = text(networkNames[i], 13, WHITE);
             name.setGravity(Gravity.CENTER);
@@ -1352,6 +1357,31 @@ public class MainActivity extends Activity {
             .show();
     }
 
+    private void loadNetworkLogo(ImageView target, String domain) {
+        executor.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                URL url = new URL("https://www.google.com/s2/favicons?domain=" +
+                    java.net.URLEncoder.encode(domain, "UTF-8") + "&sz=128");
+                connection = (HttpURLConnection) url.openConnection();
+                connection.setConnectTimeout(10000);
+                connection.setReadTimeout(10000);
+                connection.setRequestProperty("User-Agent", "BUJURA-Android");
+                try (InputStream input = connection.getInputStream()) {
+                    android.graphics.Bitmap bitmap =
+                        android.graphics.BitmapFactory.decodeStream(input);
+                    if (bitmap != null) {
+                        runOnUiThread(() -> target.setImageBitmap(bitmap));
+                    }
+                }
+            } catch (Exception ignored) {
+                // Keep the clean logo placeholder if the provider logo cannot load.
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
+
     private android.graphics.drawable.GradientDrawable makeNetworkCardBackground(boolean selected) {
         android.graphics.drawable.GradientDrawable background =
             new android.graphics.drawable.GradientDrawable();
@@ -1376,22 +1406,39 @@ public class MainActivity extends Activity {
                 getSharedPreferences(PREF, MODE_PRIVATE).edit()
                     .remove("pending_stakaba_reference").apply();
                 dismissDownloadLoading();
-                new AlertDialog.Builder(this)
-                    .setTitle("Malipo yamethibitishwa")
-                    .setMessage(message + "\nKifurushi chako kimewezeshwa na salio limesasishwa.")
-                    .setPositiveButton("Endelea", (d, w) -> {
-                        if (pendingDownloadMovieId > 0) {
-                            int movieId = pendingDownloadMovieId;
-                            String movieTitle = pendingDownloadMovieTitle;
-                            pendingDownloadMovieId = 0;
-                            pendingDownloadMovieTitle = "";
-                            showMovieDownloadQualities(movieId, movieTitle);
-                        } else {
-                            showPackages();
-                        }
-                    })
-                    .show();
+                toast("Malipo yamethibitishwa. Kifurushi kimewezeshwa.");
+                if (pendingDownloadMovieId > 0) {
+                    int movieId = pendingDownloadMovieId;
+                    String movieTitle = pendingDownloadMovieTitle;
+                    pendingDownloadMovieId = 0;
+                    pendingDownloadMovieTitle = "";
+                    getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                        .remove("pending_download_movie_id")
+                        .remove("pending_download_movie_title").apply();
+                    // Continue straight to the requested movie download.
+                    showMovieDownloadQualities(movieId, movieTitle);
+                } else {
+                    showPackages();
+                }
             } else {
+                String normalizedMessage = message.toLowerCase(java.util.Locale.ROOT);
+                if (normalizedMessage.contains("login required")
+                        || normalizedMessage.contains("ingia kwanza")
+                        || normalizedMessage.contains("unauthorized")) {
+                    updateHandler.removeCallbacks(stakabaPollRunnable);
+                    toast("Session ya akaunti imeisha. Ingia tena ili tukamilishe malipo yako.");
+                    loginDialog(false);
+                    return;
+                }
+                if ("failed".equalsIgnoreCase(status) || "rejected".equalsIgnoreCase(status)) {
+                    updateHandler.removeCallbacks(stakabaPollRunnable);
+                    getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                        .remove("pending_stakaba_reference").apply();
+                    toast(message);
+                    showPackages();
+                    return;
+                }
+                // Keep checking pending transactions; never treat them as paid.
                 updateHandler.removeCallbacks(stakabaPollRunnable);
                 updateHandler.postDelayed(stakabaPollRunnable, 7000);
             }
@@ -1615,6 +1662,12 @@ public class MainActivity extends Activity {
                             syncWebSession();
                             showAccount();
                             toast("Login successful");
+                            String pendingPayment = getSharedPreferences(PREF, MODE_PRIVATE)
+                                .getString("pending_stakaba_reference", "");
+                            if (!pendingPayment.isEmpty()) {
+                                updateHandler.removeCallbacks(stakabaPollRunnable);
+                                updateHandler.postDelayed(() -> checkStakabaPayment(pendingPayment), 1200);
+                            }
                         }
                     );
                 } catch (Exception e) {
@@ -1804,7 +1857,7 @@ public class MainActivity extends Activity {
         updateHandler.removeCallbacks(stakabaPollRunnable);
         String pendingPayment = getSharedPreferences(PREF, MODE_PRIVATE)
             .getString("pending_stakaba_reference", "");
-        if (!pendingPayment.isEmpty() && !token.isEmpty()) {
+        if (!pendingPayment.isEmpty()) {
             updateHandler.postDelayed(stakabaPollRunnable, 1200);
         }
         updateHandler.removeCallbacks(heartbeatRunnable);
