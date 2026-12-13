@@ -121,6 +121,8 @@ public class MainActivity extends Activity {
         token = p.getString("token", "");
         username = p.getString("username", "");
         role = p.getString("role", "guest");
+        pendingDownloadMovieId = p.getInt("pending_download_movie_id", 0);
+        pendingDownloadMovieTitle = p.getString("pending_download_movie_title", "");
         registerDownloadReceiver();
 
         buildHome();
@@ -813,6 +815,9 @@ public class MainActivity extends Activity {
             if ("credit".equalsIgnoreCase(mode) && credits < 1 && !subscriptionActive) {
                 pendingDownloadMovieId = movieId;
                 pendingDownloadMovieTitle = title;
+                getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                    .putInt("pending_download_movie_id", movieId)
+                    .putString("pending_download_movie_title", title).apply();
                 showPackages();
                 return;
             }
@@ -853,6 +858,9 @@ public class MainActivity extends Activity {
                         || normalizedFailure.contains("no download credits")) {
                     pendingDownloadMovieId = movieId;
                     pendingDownloadMovieTitle = title;
+                    getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                        .putInt("pending_download_movie_id", movieId)
+                        .putString("pending_download_movie_title", title).apply();
                     new AlertDialog.Builder(this)
                         .setTitle("Download credits zimeisha")
                         .setMessage("Ili kupakua movie hii, chagua kifurushi na ukamilishe malipo kwanza.")
@@ -1404,6 +1412,9 @@ public class MainActivity extends Activity {
                     String movieTitle = pendingDownloadMovieTitle;
                     pendingDownloadMovieId = 0;
                     pendingDownloadMovieTitle = "";
+                    getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                        .remove("pending_download_movie_id")
+                        .remove("pending_download_movie_title").apply();
                     // Continue straight to the requested movie download.
                     showMovieDownloadQualities(movieId, movieTitle);
                 } else {
