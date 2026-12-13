@@ -1268,23 +1268,6 @@ public class MainActivity extends Activity {
         form.addView(firstRow);
         form.addView(secondRow);
 
-        CheckBox manualPayment = new CheckBox(this);
-        manualPayment.setText("Tumia malipo ya kawaida (M-Pesa / HaloPesa)");
-        manualPayment.setTextColor(WHITE);
-        manualPayment.setTextSize(13);
-        form.addView(manualPayment);
-
-        Spinner manualProvider = new Spinner(this);
-        String[] manualProviders = {"M-Pesa (Manual)", "HaloPesa (Manual)"};
-        ArrayAdapter<String> manualAdapter = new ArrayAdapter<>(
-            this, android.R.layout.simple_spinner_item, manualProviders);
-        manualAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        manualProvider.setAdapter(manualAdapter);
-        manualProvider.setVisibility(View.GONE);
-        form.addView(manualProvider);
-        manualPayment.setOnCheckedChangeListener((buttonView, checked) ->
-            manualProvider.setVisibility(checked ? View.VISIBLE : View.GONE));
-
         EditText phone = new EditText(this);
         phone.setHint("Namba ya simu (07XXXXXXXX)");
         phone.setInputType(3);
@@ -1305,57 +1288,26 @@ public class MainActivity extends Activity {
                     body.put("package_id", packageId);
                     body.put("phone_number", phoneNumber);
 
-                    boolean useStakaba = !manualPayment.isChecked();
-                    String selectedProvider = manualPayment.isChecked()
-                        ? manualProvider.getSelectedItem().toString()
-                        : "Stakaba - " + networkNames[selectedNetwork[0]];
-                    toast("Inaandaa ombi la malipo...");
-
-                    if (useStakaba) {
-                        body.put("network", networkNames[selectedNetwork[0]]);
-                        request("/stakaba/collection", "POST", body, true, result -> {
-                            if (!result.optBoolean("success")) {
-                                toast(result.optString("message", "Malipo hayajaanzishwa."));
-                                return;
-                            }
-                            String localReference = result.optString("reference", "");
-                            String details = "TSh " + result.optInt("amount")
-                                + " • " + result.optString("network")
-                                + "\nNamba: " + result.optString("phone_number")
-                                + "\nStakaba Reference: " + result.optString("provider_reference")
-                                + "\n\nAngalia simu yako, kisha thibitisha ombi kwa PIN ya mobile money. Kifurushi kitawezeshwa Stakaba ikithibitisha malipo.";
-                            new AlertDialog.Builder(this)
-                                .setTitle("Thibitisha Malipo")
-                                .setMessage(details)
-                                .setPositiveButton("Angalia malipo", (d, w) -> checkStakabaPayment(localReference))
-                                .setNegativeButton("Baadaye", (d, w) -> showPackages())
-                                .show();
-                        });
-                    } else {
-                        String manualProviderName = selectedProvider.startsWith("M-Pesa")
-                            ? "M-Pesa" : "HaloPesa";
-                        body.put("provider", manualProviderName);
-                        request("/packages/purchase", "POST", body, true, result -> {
-                            if (!result.optBoolean("success")) {
-                                toast(result.optString("message", "Malipo hayajaanzishwa."));
-                                return;
-                            }
-                            String reference = result.optString("reference", "");
-                            String details = "Tuma TSh " + result.optInt("amount")
-                                + " kupitia " + result.optString("provider")
-                                + "\nNamba ya kutuma: " + result.optString("recipient_number")
-                                + "\nJina: " + result.optString("recipient_name")
-                                + "\nReference: " + reference
-                                + "\n\nBaada ya kutuma pesa, weka Transaction ID uliyopokea.";
-                            new AlertDialog.Builder(this)
-                                .setTitle("Maelekezo ya Malipo")
-                                .setMessage(details)
-                                .setPositiveButton("Weka Transaction ID",
-                                    (d, w) -> showPackageTransactionDialog(reference))
-                                .setNegativeButton("Baadaye", null)
-                                .show();
-                        });
-                    }
+                    body.put("network", networkNames[selectedNetwork[0]]);
+                    toast("Inaandaa ombi la malipo kupitia Stakaba...");
+                    request("/stakaba/collection", "POST", body, true, result -> {
+                        if (!result.optBoolean("success")) {
+                            toast(result.optString("message", "Malipo hayajaanzishwa."));
+                            return;
+                        }
+                        String localReference = result.optString("reference", "");
+                        String details = "TSh " + result.optInt("amount")
+                            + " • " + result.optString("network")
+                            + "\nNamba: " + result.optString("phone_number")
+                            + "\nStakaba Reference: " + result.optString("provider_reference")
+                            + "\n\nAngalia simu yako, kisha thibitisha ombi kwa PIN ya mobile money. Kifurushi kitawezeshwa Stakaba ikithibitisha malipo.";
+                        new AlertDialog.Builder(this)
+                            .setTitle("Thibitisha Malipo")
+                            .setMessage(details)
+                            .setPositiveButton("Angalia malipo", (d, w) -> checkStakabaPayment(localReference))
+                            .setNegativeButton("Baadaye", (d, w) -> showPackages())
+                            .show();
+                    });
                 } catch (Exception e) {
                     toast("Imeshindikana kuanzisha malipo.");
                 }
