@@ -1242,12 +1242,9 @@ public class MainActivity extends Activity {
         final String[] networkNames = {
             "M-Pesa", "Airtel Money", "Mixx by Yas", "HaloPesa"
         };
-        final String[] networkInitials = {"M", "A", "Y", "H"};
-        final int[] networkColors = {
-            Color.rgb(220, 25, 45),
-            Color.rgb(235, 35, 45),
-            Color.rgb(95, 45, 160),
-            Color.rgb(245, 145, 25)
+        // Load each provider's real website brand mark; no emoji or letter badges.
+        final String[] networkLogoDomains = {
+            "vodacom.co.tz", "airtelmoney.tz", "mixx.co.tz", "halopesa.co.tz"
         };
         final int[] selectedNetwork = {0};
         final LinearLayout[] networkCards = new LinearLayout[4];
@@ -1264,18 +1261,16 @@ public class MainActivity extends Activity {
             card.setGravity(Gravity.CENTER);
             card.setPadding(8, 12, 8, 12);
 
-            TextView icon = new TextView(this);
-            icon.setText(networkInitials[i]);
-            icon.setTextSize(21);
-            icon.setTextColor(Color.WHITE);
-            icon.setTypeface(null, Typeface.BOLD);
-            icon.setGravity(Gravity.CENTER);
-            android.graphics.drawable.GradientDrawable iconBg =
+            ImageView icon = new ImageView(this);
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            icon.setPadding(5, 5, 5, 5);
+            android.graphics.drawable.GradientDrawable logoBg =
                 new android.graphics.drawable.GradientDrawable();
-            iconBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-            iconBg.setColor(networkColors[i]);
-            icon.setBackground(iconBg);
-            card.addView(icon, new LinearLayout.LayoutParams(52, 52));
+            logoBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            logoBg.setColor(Color.WHITE);
+            icon.setBackground(logoBg);
+            card.addView(icon, new LinearLayout.LayoutParams(58, 58));
+            loadNetworkLogo(icon, networkLogoDomains[i]);
 
             TextView name = text(networkNames[i], 13, WHITE);
             name.setGravity(Gravity.CENTER);
@@ -1352,6 +1347,31 @@ public class MainActivity extends Activity {
             })
             .setNegativeButton("Ghairi", null)
             .show();
+    }
+
+    private void loadNetworkLogo(ImageView target, String domain) {
+        executor.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                URL url = new URL("https://www.google.com/s2/favicons?domain=" +
+                    java.net.URLEncoder.encode(domain, "UTF-8") + "&sz=128");
+                connection = (HttpURLConnection) url.openConnection();
+                connection.setConnectTimeout(10000);
+                connection.setReadTimeout(10000);
+                connection.setRequestProperty("User-Agent", "BUJURA-Android");
+                try (InputStream input = connection.getInputStream()) {
+                    android.graphics.Bitmap bitmap =
+                        android.graphics.BitmapFactory.decodeStream(input);
+                    if (bitmap != null) {
+                        runOnUiThread(() -> target.setImageBitmap(bitmap));
+                    }
+                }
+            } catch (Exception ignored) {
+                // Keep the clean logo placeholder if the provider logo cannot load.
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
     }
 
     private android.graphics.drawable.GradientDrawable makeNetworkCardBackground(boolean selected) {
