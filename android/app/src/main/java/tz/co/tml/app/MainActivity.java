@@ -75,6 +75,7 @@ public class MainActivity extends Activity {
     private AlertDialog downloadLoadingDialog;
     // Preserve the requested movie while the user purchases download credits.
     private int pendingDownloadMovieId = 0;
+    private int pendingStakabaPackageId = 0;
     private boolean stakabaCheckInFlight = false;
     private final Runnable stakabaPollRunnable = new Runnable() {
         @Override public void run() {
@@ -123,6 +124,7 @@ public class MainActivity extends Activity {
         role = p.getString("role", "guest");
         pendingDownloadMovieId = p.getInt("pending_download_movie_id", 0);
         pendingDownloadMovieTitle = p.getString("pending_download_movie_title", "");
+        pendingStakabaPackageId = p.getInt("pending_stakaba_package_id", 0);
         registerDownloadReceiver();
 
         buildHome();
@@ -1252,7 +1254,7 @@ public class MainActivity extends Activity {
         };
         // Load each provider's real website brand mark; no emoji or letter badges.
         final String[] networkLogoDomains = {
-            "vodacom.co.tz", "airtelmoney.tz", "mixx.co.tz", "halopesa.co.tz"
+            "vodacom.co.tz", "airtel.co.tz", "mixx.co.tz", "halotel.co.tz"
         };
         final int[] selectedNetwork = {0};
         final LinearLayout[] networkCards = new LinearLayout[4];
@@ -1319,42 +1321,96 @@ public class MainActivity extends Activity {
                         toast("Weka namba ya simu kwanza.");
                         return;
                     }
-                    JSONObject body = new JSONObject();
-                    body.put("package_id", packageId);
-                    body.put("phone_number", phoneNumber);
-
-                    body.put("network", networkNames[selectedNetwork[0]]);
+                    pendingStakabaPackageId = packageId;
+                    SharedPreferences.Editor pending = getSharedPreferences(PREF, MODE_PRIVATE).edit();
+                    pending.putInt("pending_stakaba_package_id", packageId);
+                    pending.putString("pending_stakaba_phone", phoneNumber);
+                    pending.putString("pending_stakaba_network", networkNames[selectedNetwork[0]]);
+                    pending.apply();
                     toast("Inaandaa ombi la malipo kupitia Stakaba...");
-                    request("/stakaba/collection", "POST", body, true, result -> {
-                        if (!result.optBoolean("success")) {
-                            toast(result.optString("message", "Malipo hayajaanzishwa."));
-                            return;
-                        }
-                        String localReference = result.optString("reference", "");
-                        if (!localReference.isEmpty()) {
-                            getSharedPreferences(PREF, MODE_PRIVATE).edit()
-                                .putString("pending_stakaba_reference", localReference).apply();
-                            updateHandler.removeCallbacks(stakabaPollRunnable);
-                            updateHandler.postDelayed(stakabaPollRunnable, 5000);
-                        }
-                        String details = "TSh " + result.optInt("amount")
-                            + " • " + result.optString("network")
-                            + "\nNamba: " + result.optString("phone_number")
-                            + "\nStakaba Reference: " + result.optString("provider_reference")
-                            + "\n\nAngalia simu yako, kisha thibitisha ombi kwa PIN ya mobile money. Kifurushi kitawezeshwa Stakaba ikithibitisha malipo.";
-                        new AlertDialog.Builder(this)
-                            .setTitle("Thibitisha Malipo")
-                            .setMessage(details)
-                            .setPositiveButton("Angalia malipo", (d, w) -> checkStakabaPayment(localReference))
-                            .setNegativeButton("Baadaye", (d, w) -> showPackages())
-                            .show();
-                    });
+                    submitPendingStakabaCollection();
                 } catch (Exception e) {
                     toast("Imeshindikana kuanzisha malipo.");
                 }
             })
             .setNegativeButton("Ghairi", null)
             .show();
+    }
+
+    private void clearPendingStakabaCheckout() {
+        pendingStakabaPackageId = 0;
+        getSharedPreferences(PREF, MODE_PRIVATE).edit()
+            .remove("pending_stakaba_package_id")
+            .remove("pending_stakaba_phone")
+            .remove("pending_stakaba_network")
+            .apply();
+    }
+
+    private boolean isLoginRequired(JSONObject result) {
+        String message = result.optString("message", "").toLowerCase(java.util.Locale.ROOT);
+        return message.contains("login required")
+            || message.contains("ingia kwanza")
+            || message.contains("unauthorized")
+            || message.contains("session expired");
+    }
+
+    private void submitPendingStakabaCollection() {
+        SharedPreferences prefs = getSharedPreferences(PREF, MODE_PRIVATE);
+        int packageId = prefs.getInt("pending_stakaba_package_id", 0);
+        String phoneNumber = prefs.getString("pending_stakaba_phone", "");
+        String network = prefs.getString("pending_stakaba_network", "");
+        if (packageId <= 0 || phoneNumber.isEmpty() || network.isEmpty()) {
+            toast("Taarifa za ombi la malipo hazijakamilika. Chagua kifurushi tena.");
+            return;
+        }
+
+        JSONObject body = new JSONObject();
+        try {
+            body.put("package_id", packageId);
+            body.put("phone_number", phoneNumber);
+            body.put("network", network);
+        } catch (Exception error) {
+            toast("Imeshindikana kuandaa ombi la malipo.");
+            return;
+        }
+
+        request("/stakaba/collection", "POST", body, true, result -> {
+            if (!result.optBoolean("success")) {
+                if (isLoginRequired(result)) {
+                    toast("Ingia kwenye akaunti ili kuanzisha malipo. Taarifa za kifurushi zimehifadhiwa.");
+                    loginDialog(false);
+                    return;
+                }
+                clearPendingStakabaCheckout();
+                toast(result.optString("message", "Malipo hayajaanzishwa."));
+                return;
+            }
+
+            String localReference = result.optString("reference", "");
+            if (localReference.isEmpty()) {
+                clearPendingStakabaCheckout();
+                toast("Stakaba haikurudisha kumbukumbu ya malipo. Wasiliana na Admin kabla ya kujaribu tena.");
+                return;
+            }
+
+            getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                .putString("pending_stakaba_reference", localReference).apply();
+            clearPendingStakabaCheckout();
+            updateHandler.removeCallbacks(stakabaPollRunnable);
+            updateHandler.postDelayed(stakabaPollRunnable, 5000);
+
+            String details = "TSh " + result.optInt("amount")
+                + " • " + result.optString("network")
+                + "\nNamba: " + result.optString("phone_number")
+                + "\nStakaba Reference: " + result.optString("provider_reference")
+                + "\n\nOmbi limetumwa. Angalia simu yako upokee USSD/popup, kisha weka PIN kwenye menyu rasmi ya mtandao wako. Usishiriki PIN yako na mtu yeyote.";
+            new AlertDialog.Builder(this)
+                .setTitle("Thibitisha Malipo")
+                .setMessage(details)
+                .setPositiveButton("Angalia malipo", (d, w) -> checkStakabaPayment(localReference))
+                .setNegativeButton("Baadaye", (d, w) -> showPackages())
+                .show();
+        });
     }
 
     private void loadNetworkLogo(ImageView target, String domain) {
@@ -1662,11 +1718,16 @@ public class MainActivity extends Activity {
                             syncWebSession();
                             showAccount();
                             toast("Login successful");
-                            String pendingPayment = getSharedPreferences(PREF, MODE_PRIVATE)
-                                .getString("pending_stakaba_reference", "");
-                            if (!pendingPayment.isEmpty()) {
-                                updateHandler.removeCallbacks(stakabaPollRunnable);
-                                updateHandler.postDelayed(() -> checkStakabaPayment(pendingPayment), 1200);
+                            SharedPreferences savedPayment = getSharedPreferences(PREF, MODE_PRIVATE);
+                            int pendingPackage = savedPayment.getInt("pending_stakaba_package_id", 0);
+                            if (pendingPackage > 0) {
+                                updateHandler.postDelayed(this::submitPendingStakabaCollection, 800);
+                            } else {
+                                String pendingPayment = savedPayment.getString("pending_stakaba_reference", "");
+                                if (!pendingPayment.isEmpty()) {
+                                    updateHandler.removeCallbacks(stakabaPollRunnable);
+                                    updateHandler.postDelayed(() -> checkStakabaPayment(pendingPayment), 1200);
+                                }
                             }
                         }
                     );
