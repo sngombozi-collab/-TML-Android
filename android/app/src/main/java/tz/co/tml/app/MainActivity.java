@@ -1099,48 +1099,102 @@ public class MainActivity extends Activity {
     }
 
     private void showPackages() {
-        // Users may already be signed in through the embedded website WebView.
-        // Accept either the Native Bearer token or the active Flask session cookie.
+        // Keep the package page available to both native and WebView sessions.
         if (!hasNativeOrWebSession()) {
             toast("Ingia kwanza ili kununua kifurushi.");
             return;
         }
         navigatePage("packages");
-        heading("Vifurushi vya BUJURA");
-        message("Inapakia vifurushi...");
+        heading("BUJURA stream+ CHECKOUT");
+        TextView intro = text("CHAGUA KIFURUSHI KINACHOKUFAA", 13, GOLD);
+        intro.setTypeface(null, Typeface.BOLD);
+        content.addView(intro);
+        message("Inapakia vifurushi vyako...");
         request("/packages", "GET", null, true, data -> {
-            heading("Vifurushi vya BUJURA");
+            heading("BUJURA stream+ CHECKOUT");
             if (!data.optBoolean("success")) {
                 message(data.optString("message", "Imeshindikana kupakia vifurushi."));
+                content.addView(button("Jaribu tena", this::showPackages));
                 return;
             }
-            message("Download credits: " + data.optInt("credits", 0));
+
+            LinearLayout balance = new LinearLayout(this);
+            balance.setOrientation(LinearLayout.VERTICAL);
+            balance.setPadding(18, 16, 18, 16);
+            balance.setBackgroundColor(Color.rgb(255, 193, 7));
+            TextView balanceLabel = text("SALIO LA DOWNLOAD CREDITS", 12, Color.rgb(25, 25, 25));
+            balanceLabel.setTypeface(null, Typeface.BOLD);
+            balance.addView(balanceLabel);
+            TextView balanceValue = text(String.valueOf(data.optInt("credits", 0)), 30, Color.BLACK);
+            balanceValue.setTypeface(null, Typeface.BOLD);
+            balance.addView(balanceValue);
+            LinearLayout.LayoutParams balanceLp = new LinearLayout.LayoutParams(-1, -2);
+            balanceLp.setMargins(0, 12, 0, 16);
+            content.addView(balance, balanceLp);
+
             if (data.optBoolean("subscription_active")) {
-                message("⭐ Subscription yako iko active. Unaangalia na kudownload bila matangazo.");
+                TextView active = text("⭐ SUBSCRIPTION ACTIVE — Watch na Download bila matangazo", 14, GOLD);
+                active.setTypeface(null, Typeface.BOLD);
+                content.addView(active);
             }
+
+            TextView section = text("VIFURUSHI VINAVYOPATIKANA", 16, WHITE);
+            section.setTypeface(null, Typeface.BOLD);
+            content.addView(section);
+            message("Bei zote ni TSh. Chagua kifurushi ili kuendelea na malipo salama.");
+
             JSONArray packages = data.optJSONArray("packages");
             if (packages == null || packages.length() == 0) {
                 message("Hakuna vifurushi vinavyopatikana kwa sasa.");
+                content.addView(button("Rudisha akaunti", this::showAccount));
                 return;
             }
+
             for (int i = 0; i < packages.length(); i++) {
                 JSONObject item = packages.optJSONObject(i);
                 if (item == null) continue;
                 final int packageId = item.optInt("id");
-                final String packageName = item.optString("name", "Package");
+                final String packageName = item.optString("name", "Kifurushi");
                 final int price = item.optInt("price");
                 final int days = item.optInt("duration_days");
                 final String kind = item.optString("package_type", "credits");
-                String detail = "TSh " + price;
-                if ("subscription".equals(kind)) {
-                    detail += " • " + days + " siku • Bila matangazo • Watch + Download unlimited";
-                } else {
-                    detail += " • " + item.optInt("download_limit") + " downloads";
-                }
-                card(packageName, detail, () ->
+                final int downloads = item.optInt("download_limit");
+
+                LinearLayout tile = new LinearLayout(this);
+                tile.setOrientation(LinearLayout.VERTICAL);
+                tile.setPadding(16, 14, 16, 14);
+                tile.setBackgroundColor(Color.rgb(23, 39, 65));
+
+                TextView name = text(packageName.toUpperCase(), 17, WHITE);
+                name.setTypeface(null, Typeface.BOLD);
+                tile.addView(name);
+
+                TextView priceView = text("TSh " + String.format(java.util.Locale.US, "%,d", price), 23, GOLD);
+                priceView.setTypeface(null, Typeface.BOLD);
+                tile.addView(priceView);
+
+                String details = "subscription".equalsIgnoreCase(kind)
+                    ? days + " siku • Bila matangazo • Watch + Download unlimited"
+                    : downloads + " downloads";
+                tile.addView(text(details, 13, Color.LTGRAY));
+
+                Button choose = button("CHAGUA KIFURUSHI", () ->
                     showPackagePaymentDialog(packageId, packageName, price));
+                choose.setTextColor(Color.BLACK);
+                choose.setTypeface(null, Typeface.BOLD);
+                choose.setBackgroundTintList(android.content.res.ColorStateList.valueOf(GOLD));
+                LinearLayout.LayoutParams chooseLp = new LinearLayout.LayoutParams(-1, -2);
+                chooseLp.setMargins(0, 10, 0, 0);
+                tile.addView(choose, chooseLp);
+
+                LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(-1, -2);
+                tileLp.setMargins(0, 8, 0, 8);
+                content.addView(tile, tileLp);
             }
-            content.addView(button("Back to Account", this::showAccount));
+
+            TextView note = text("Credits hazina mwisho wa matumizi. Malipo yatahakikiwa kabla ya kifurushi kuwezeshwa.", 12, Color.LTGRAY);
+            content.addView(note);
+            content.addView(button("Rudi kwenye Akaunti", this::showAccount));
         });
     }
 
@@ -1710,6 +1764,7 @@ public class MainActivity extends Activity {
             case "account": showAccount(); break;
             case "admin": loadAdmin(); break;
             case "movie-upload": showMovieUpload(); break;
+            case "packages": showPackages(); break;
             default: loadHome(); break;
         }
     }
