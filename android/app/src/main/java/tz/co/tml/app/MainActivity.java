@@ -1173,9 +1173,9 @@ public class MainActivity extends Activity {
                 priceView.setTypeface(null, Typeface.BOLD);
                 tile.addView(priceView);
 
-                String details = "subscription".equalsIgnoreCase(kind)
-                    ? days + " siku • Bila matangazo • Watch + Download unlimited"
-                    : downloads + " downloads";
+                String details = downloads < 0
+                    ? "Downloads: Unlimited"
+                    : "Downloads: " + downloads;
                 tile.addView(text(details, 13, Color.LTGRAY));
 
                 Button choose = button("CHAGUA KIFURUSHI", () ->
@@ -1203,33 +1203,116 @@ public class MainActivity extends Activity {
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(18, 8, 18, 8);
 
+        TextView networkHeading = text("CHAGUA MTANDAO WA MALIPO", 14, WHITE);
+        networkHeading.setTypeface(null, Typeface.BOLD);
+        form.addView(networkHeading);
+
+        final String[] networkNames = {
+            "M-Pesa", "Airtel Money", "Mixx by Yas", "HaloPesa"
+        };
+        final String[] networkInitials = {"M", "A", "Y", "H"};
+        final int[] networkColors = {
+            Color.rgb(220, 25, 45),
+            Color.rgb(235, 35, 45),
+            Color.rgb(95, 45, 160),
+            Color.rgb(245, 145, 25)
+        };
+        final int[] selectedNetwork = {0};
+        final LinearLayout[] networkCards = new LinearLayout[4];
+
+        LinearLayout firstRow = new LinearLayout(this);
+        firstRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout secondRow = new LinearLayout(this);
+        secondRow.setOrientation(LinearLayout.HORIZONTAL);
+
+        for (int i = 0; i < networkNames.length; i++) {
+            final int index = i;
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setGravity(Gravity.CENTER);
+            card.setPadding(8, 12, 8, 12);
+
+            TextView icon = new TextView(this);
+            icon.setText(networkInitials[i]);
+            icon.setTextSize(21);
+            icon.setTextColor(Color.WHITE);
+            icon.setTypeface(null, Typeface.BOLD);
+            icon.setGravity(Gravity.CENTER);
+            android.graphics.drawable.GradientDrawable iconBg =
+                new android.graphics.drawable.GradientDrawable();
+            iconBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            iconBg.setColor(networkColors[i]);
+            icon.setBackground(iconBg);
+            card.addView(icon, new LinearLayout.LayoutParams(52, 52));
+
+            TextView name = text(networkNames[i], 13, WHITE);
+            name.setGravity(Gravity.CENTER);
+            name.setTypeface(null, Typeface.BOLD);
+            card.addView(name);
+
+            LinearLayout.LayoutParams cardLp =
+                new LinearLayout.LayoutParams(0, -2, 1);
+            cardLp.setMargins(4, 5, 4, 5);
+            card.setBackground(makeNetworkCardBackground(i == 0));
+            card.setOnClickListener(v -> {
+                selectedNetwork[0] = index;
+                for (int j = 0; j < networkCards.length; j++) {
+                    networkCards[j].setBackground(
+                        makeNetworkCardBackground(j == selectedNetwork[0]));
+                }
+            });
+            networkCards[i] = card;
+            if (i < 2) firstRow.addView(card, cardLp);
+            else secondRow.addView(card, cardLp);
+        }
+        form.addView(firstRow);
+        form.addView(secondRow);
+
+        CheckBox manualPayment = new CheckBox(this);
+        manualPayment.setText("Tumia malipo ya kawaida (M-Pesa / HaloPesa)");
+        manualPayment.setTextColor(WHITE);
+        manualPayment.setTextSize(13);
+        form.addView(manualPayment);
+
+        Spinner manualProvider = new Spinner(this);
+        String[] manualProviders = {"M-Pesa (Manual)", "HaloPesa (Manual)"};
+        ArrayAdapter<String> manualAdapter = new ArrayAdapter<>(
+            this, android.R.layout.simple_spinner_item, manualProviders);
+        manualAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        manualProvider.setAdapter(manualAdapter);
+        manualProvider.setVisibility(View.GONE);
+        form.addView(manualProvider);
+        manualPayment.setOnCheckedChangeListener((buttonView, checked) ->
+            manualProvider.setVisibility(checked ? View.VISIBLE : View.GONE));
+
         EditText phone = new EditText(this);
         phone.setHint("Namba ya simu (07XXXXXXXX)");
         phone.setInputType(3);
         form.addView(phone);
 
-        Spinner provider = new Spinner(this);
-        String[] providers = {"Stakaba - M-Pesa", "Stakaba - Airtel Money", "Stakaba - Mixx by Yas", "Stakaba - HaloPesa", "M-Pesa (Manual)", "HaloPesa (Manual)"};
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(
-            this, android.R.layout.simple_spinner_item, providers);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        provider.setAdapter(adapter);
-        form.addView(provider);
-
         new AlertDialog.Builder(this)
             .setTitle(packageName + " • TSh " + price)
-            .setMessage("Chagua mtandao na weka namba utakayotumia kulipia.")
+            .setMessage("Chagua logo ya mtandao, kisha weka namba ya simu.")
             .setView(form)
             .setPositiveButton("Endelea", (dialog, which) -> {
                 try {
+                    String phoneNumber = phone.getText().toString().trim();
+                    if (phoneNumber.isEmpty()) {
+                        toast("Weka namba ya simu kwanza.");
+                        return;
+                    }
                     JSONObject body = new JSONObject();
                     body.put("package_id", packageId);
-                    body.put("phone_number", phone.getText().toString().trim());
-                    String selectedProvider = provider.getSelectedItem().toString();
-                    boolean useStakaba = selectedProvider.startsWith("Stakaba - ");
+                    body.put("phone_number", phoneNumber);
+
+                    boolean useStakaba = !manualPayment.isChecked();
+                    String selectedProvider = manualPayment.isChecked()
+                        ? manualProvider.getSelectedItem().toString()
+                        : "Stakaba - " + networkNames[selectedNetwork[0]];
                     toast("Inaandaa ombi la malipo...");
+
                     if (useStakaba) {
-                        body.put("network", selectedProvider.substring("Stakaba - ".length()));
+                        body.put("network", networkNames[selectedNetwork[0]]);
                         request("/stakaba/collection", "POST", body, true, result -> {
                             if (!result.optBoolean("success")) {
                                 toast(result.optString("message", "Malipo hayajaanzishwa."));
@@ -1249,9 +1332,9 @@ public class MainActivity extends Activity {
                                 .show();
                         });
                     } else {
-                        String manualProvider = selectedProvider.startsWith("M-Pesa")
+                        String manualProviderName = selectedProvider.startsWith("M-Pesa")
                             ? "M-Pesa" : "HaloPesa";
-                        body.put("provider", manualProvider);
+                        body.put("provider", manualProviderName);
                         request("/packages/purchase", "POST", body, true, result -> {
                             if (!result.optBoolean("success")) {
                                 toast(result.optString("message", "Malipo hayajaanzishwa."));
@@ -1279,6 +1362,16 @@ public class MainActivity extends Activity {
             })
             .setNegativeButton("Ghairi", null)
             .show();
+    }
+
+    private android.graphics.drawable.GradientDrawable makeNetworkCardBackground(boolean selected) {
+        android.graphics.drawable.GradientDrawable background =
+            new android.graphics.drawable.GradientDrawable();
+        background.setColor(Color.rgb(23, 39, 65));
+        background.setCornerRadius(18);
+        background.setStroke(selected ? 3 : 1,
+            selected ? GOLD : Color.rgb(70, 88, 115));
+        return background;
     }
 
     private void checkStakabaPayment(String reference) {
