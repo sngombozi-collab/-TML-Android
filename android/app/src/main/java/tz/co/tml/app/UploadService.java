@@ -129,8 +129,7 @@ public class UploadService extends Service {
             for (int partNumber = 1; partNumber <= totalParts; partNumber++) {
                 long offset = (long) (partNumber - 1) * partSize;
                 int length = (int) Math.min((long) partSize, fileSize - offset);
-                String partUrl = requestPartUrl(token, sessionToken, partNumber);
-                String etag = putPartWithRetry(uri, offset, length, partUrl, partNumber);
+                String etag = putPartWithRetry(token, sessionToken, uri, offset, length, partNumber);
                 JSONObject part = new JSONObject();
                 part.put("PartNumber", partNumber);
                 part.put("ETag", etag);
@@ -178,13 +177,14 @@ public class UploadService extends Service {
         return apiPost("/admin/storage/video-upload/part-url", token, body).getString("url");
     }
 
-    private String putPartWithRetry(Uri uri, long offset, int length,
-                                    String signedUrl, int partNumber) throws Exception {
+    private String putPartWithRetry(String token, String sessionToken, Uri uri,
+                                    long offset, int length, int partNumber) throws Exception {
         Exception last = null;
         for (int attempt = 1; attempt <= 3; attempt++) {
             HttpURLConnection connection = null;
             try {
-                byte[] bytes = readRange(uri, offset, length);
+                // Refresh the short-lived signed URL on every retry.
+                String signedUrl = requestPartUrl(token, sessionToken, partNumber);
                 connection = (HttpURLConnection) new URL(signedUrl).openConnection();
                 connection.setRequestMethod("PUT");
                 connection.setDoOutput(true);
@@ -193,8 +193,16 @@ public class UploadService extends Service {
                 connection.setFixedLengthStreamingMode(length);
                 connection.setRequestProperty("Content-Type", "application/octet-stream");
 
-                try (OutputStream output = new BufferedOutputStream(connection.getOutputStream())) {
-                    output.write(bytes);
+                try (InputStream input = openRange(uri, offset);
+                     OutputStream output = new BufferedOutputStream(connection.getOutputStream())) {
+                    byte[] buffer = new byte[256 * 1024];
+                    int remaining = length;
+                    while (remaining > 0) {
+                        int n = input.read(buffer, 0, Math.min(buffer.length, remaining));
+                        if (n == -1) throw new Exception("Video source ilisoma bytes pungufu.");
+                        output.write(buffer, 0, n);
+                        remaining -= n;
+                    }
                     output.flush();
                 }
 
@@ -224,11 +232,11 @@ public class UploadService extends Service {
             (last == null ? "unknown error" : safeMessage(last)));
     }
 
-    private byte[] readRange(Uri uri, long offset, int length) throws Exception {
-        try (InputStream input = new BufferedInputStream(
-                getContentResolver().openInputStream(uri))) {
-            if (input == null) throw new Exception("Haiwezi kufungua video.");
-            long skipped = 0;
+    private InputStream openRange(Uri uri, long offset) throws Exception {
+        InputStream input = new BufferedInputStream(getContentResolver().openInputStream(uri));
+        if (input == null) throw new Exception("Haiwezi kufungua video.");
+        long skipped = 0;
+        try {
             while (skipped < offset) {
                 long n = input.skip(offset - skipped);
                 if (n <= 0) {
@@ -237,17 +245,10 @@ public class UploadService extends Service {
                 }
                 skipped += n;
             }
-
-            ByteArrayOutputStream output = new ByteArrayOutputStream(length);
-            byte[] buffer = new byte[256 * 1024];
-            int remaining = length;
-            while (remaining > 0) {
-                int n = input.read(buffer, 0, Math.min(buffer.length, remaining));
-                if (n == -1) throw new Exception("Video source ilisoma bytes pungufu.");
-                output.write(buffer, 0, n);
-                remaining -= n;
-            }
-            return output.toByteArray();
+            return input;
+        } catch (Exception e) {
+            input.close();
+            throw e;
         }
     }
 
