@@ -10,11 +10,14 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.IBinder;
+import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.InputStream;
+import java.io.FileInputStream;
+import java.io.FilterInputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -199,11 +202,8 @@ public class UploadService extends Service {
         connection.setFixedLengthStreamingMode((int) length);
 
         try {
-            try (InputStream raw = getContentResolver().openInputStream(uri)) {
-                if (raw == null) throw new Exception("Cannot read selected video");
-                skipFully(raw, offset);
-                try (InputStream input = new BufferedInputStream(raw);
-                     OutputStream output = new BufferedOutputStream(connection.getOutputStream())) {
+            try (InputStream input = new BufferedInputStream(openAtOffset(uri, offset));
+                 OutputStream output = new BufferedOutputStream(connection.getOutputStream())) {
                     byte[] buffer = new byte[1024 * 1024];
                     long remaining = length;
                     while (remaining > 0) {
@@ -219,7 +219,6 @@ public class UploadService extends Service {
                         }
                     }
                     output.flush();
-                }
             }
 
             int code = connection.getResponseCode();
@@ -236,6 +235,38 @@ public class UploadService extends Service {
         } finally {
             connection.disconnect();
         }
+    }
+
+    private InputStream openAtOffset(Uri uri, long offset) throws Exception {
+        ParcelFileDescriptor descriptor = null;
+        FileInputStream file = null;
+        try {
+            descriptor = getContentResolver().openFileDescriptor(uri, "r");
+            if (descriptor != null) {
+                file = new FileInputStream(descriptor.getFileDescriptor());
+                file.getChannel().position(offset);
+                final ParcelFileDescriptor ownedDescriptor = descriptor;
+                final FileInputStream ownedFile = file;
+                return new FilterInputStream(ownedFile) {
+                    @Override
+                    public void close() throws java.io.IOException {
+                        try {
+                            super.close();
+                        } finally {
+                            ownedDescriptor.close();
+                        }
+                    }
+                };
+            }
+        } catch (Exception notSeekable) {
+            if (file != null) try { file.close(); } catch (Exception ignored) {}
+            if (descriptor != null) try { descriptor.close(); } catch (Exception ignored) {}
+        }
+
+        InputStream fallback = getContentResolver().openInputStream(uri);
+        if (fallback == null) throw new Exception("Cannot read selected video");
+        skipFully(fallback, offset);
+        return fallback;
     }
 
     private void skipFully(InputStream input, long amount) throws Exception {
