@@ -1,4 +1,5 @@
 name: Build BUJURA PLUS 2026 Native APK
+# Rebuild after background video upload service update.
 
 on:
   workflow_dispatch:
