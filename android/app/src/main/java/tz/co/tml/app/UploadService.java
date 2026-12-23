@@ -25,14 +25,6 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.List;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -205,76 +197,54 @@ public class UploadService extends Service {
 
         String sessionToken = session.getString("session_token");
         int partSize = session.optInt("part_size", 32 * 1024 * 1024);
-        int concurrency = Math.max(1, Math.min(4, session.optInt("concurrency", 4)));
         JSONArray urls = session.getJSONArray("part_urls");
         int totalParts = urls.length();
         if (totalParts <= 0) throw new Exception("R2 returned no upload parts");
 
         AtomicLong sentBytes = new AtomicLong(0);
         AtomicInteger shownPercent = new AtomicInteger(-1);
-        ExecutorService pool = Executors.newFixedThreadPool(concurrency);
-        List<Future<JSONObject>> futures = new ArrayList<>();
+        JSONArray orderedParts = new JSONArray();
 
-        try {
-            for (int i = 0; i < totalParts; i++) {
-                JSONObject part = urls.getJSONObject(i);
-                final int partNumber = part.getInt("part_number");
-                final String partUrl = part.getString("url");
-                final long offset = (long) (partNumber - 1) * partSize;
-                final long length = Math.min((long) partSize, fileSize - offset);
-                if (length <= 0) throw new Exception("Invalid R2 part size");
+        // Upload strictly one part at a time. This keeps memory/network use low
+        // and ensures the R2 transfer never passes through the application server.
+        for (int i = 0; i < totalParts; i++) {
+            JSONObject part = urls.getJSONObject(i);
+            int partNumber = part.getInt("part_number");
+            String partUrl = part.getString("url");
+            long offset = (long) (partNumber - 1) * partSize;
+            long length = Math.min((long) partSize, fileSize - offset);
+            if (length <= 0) throw new Exception("Invalid R2 part size");
 
-                futures.add(pool.submit(new Callable<JSONObject>() {
-                    @Override
-                    public JSONObject call() throws Exception {
-                        String etag = putPart(partUrl, uri, offset, length, sentBytes,
-                            fileSize, title, shownPercent);
-                        JSONObject result = new JSONObject();
-                        result.put("PartNumber", partNumber);
-                        result.put("ETag", etag);
-                        return result;
-                    }
-                }));
-            }
-
-            JSONArray completedParts = new JSONArray();
-            for (Future<JSONObject> future : futures) {
-                completedParts.put(future.get());
-            }
-
-            List<JSONObject> sorted = new ArrayList<>();
-            for (int i = 0; i < completedParts.length(); i++) {
-                sorted.add(completedParts.getJSONObject(i));
-            }
-            Collections.sort(sorted, Comparator.comparingInt(o -> o.optInt("PartNumber")));
-            JSONArray orderedParts = new JSONArray();
-            for (JSONObject part : sorted) orderedParts.put(part);
-
-            updateNotification("Finalizing R2 video...", 99, true);
-            JSONObject complete = new JSONObject();
-            complete.put("session_token", sessionToken);
-            complete.put("parts", orderedParts);
-            JSONObject completed = postJson(API + "/api/admin/storage/video-upload-complete", token, complete);
-            if (!completed.optBoolean("success", false)) {
-                throw new Exception(completed.optString("message", "R2 multipart completion failed"));
-            }
-
-            JSONObject metadata = new JSONObject();
-            metadata.put("upload_token", completed.getString("upload_token"));
-            metadata.put("title", title);
-            metadata.put("description", description);
-            metadata.put("category", category);
-            metadata.put("premium", premium ? "1" : "0");
-
-            JSONObject saved = postJson(API + "/api/admin/add-movie-from-r2", token, metadata);
-            if (!saved.optBoolean("success", false)) {
-                throw new Exception(saved.optString("message", "Could not save movie details"));
-            }
-
-            updateNotification("Direct R2 upload completed: " + title, 100, false);
-        } finally {
-            pool.shutdownNow();
+            String etag = putPart(partUrl, uri, offset, length, sentBytes,
+                fileSize, title, shownPercent);
+            JSONObject result = new JSONObject();
+            result.put("PartNumber", partNumber);
+            result.put("ETag", etag);
+            orderedParts.put(result);
         }
+
+        updateNotification("Finalizing R2 video...", 99, true);
+        JSONObject complete = new JSONObject();
+        complete.put("session_token", sessionToken);
+        complete.put("parts", orderedParts);
+        JSONObject completed = postJson(API + "/api/admin/storage/video-upload-complete", token, complete);
+        if (!completed.optBoolean("success", false)) {
+            throw new Exception(completed.optString("message", "R2 multipart completion failed"));
+        }
+
+        JSONObject metadata = new JSONObject();
+        metadata.put("upload_token", completed.getString("upload_token"));
+        metadata.put("title", title);
+        metadata.put("description", description);
+        metadata.put("category", category);
+        metadata.put("premium", premium ? "1" : "0");
+
+        JSONObject saved = postJson(API + "/api/admin/add-movie-from-r2", token, metadata);
+        if (!saved.optBoolean("success", false)) {
+            throw new Exception(saved.optString("message", "Could not save movie details"));
+        }
+
+        updateNotification("Direct R2 upload completed: " + title, 100, false);
     }
 
     private String putPart(String signedUrl, Uri uri, long offset, long length,
