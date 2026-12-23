@@ -25,14 +25,6 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.List;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -255,7 +247,7 @@ public class UploadService extends Service {
         updateNotification("Direct R2 upload completed: " + title, 100, false);
     }
 
-    private String putPart    private String putPart(String signedUrl, Uri uri, long offset, long length,
+    private String putPart(String signedUrl, Uri uri, long offset, long length,
                            AtomicLong sentBytes, long totalBytes, String title,
                            AtomicInteger shownPercent) throws Exception {
         HttpURLConnection connection = (HttpURLConnection) new URL(signedUrl).openConnection();
