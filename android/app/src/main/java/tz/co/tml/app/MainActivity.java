@@ -132,6 +132,8 @@ public class MainActivity extends Activity {
         if (!token.isEmpty()) syncWebSession();
         sendInstallHeartbeat();
         checkForAppUpdate();
+        // Resume any upload saved before Android reclaimed the app process.
+        try { UploadService.resumePendingUpload(this); } catch (Exception ignored) {}
     }
 
     private String getInstallId() {
@@ -1631,17 +1633,7 @@ public class MainActivity extends Activity {
                 return;
             }
 
-            if (Build.VERSION.SDK_INT >= 33 &&
-                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                    != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(
-                    new String[]{Manifest.permission.POST_NOTIFICATIONS},
-                    NOTIFICATION_PERMISSION_REQUEST
-                );
-                toast("Ruhusu notifications kisha bonyeza Start Upload tena.");
-                return;
-            }
-
+            // Notification permission affects visibility only, not upload execution.
             Intent service = new Intent(this, UploadService.class);
             service.putExtra(UploadService.EXTRA_TOKEN, token);
             service.putExtra(UploadService.EXTRA_URI, selectedMovieUri.toString());

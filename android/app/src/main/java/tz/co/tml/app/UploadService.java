@@ -11,6 +11,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.ParcelFileDescriptor;
+import android.os.PowerManager;
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.provider.OpenableColumns;
 
 import java.io.BufferedInputStream;
@@ -48,7 +51,54 @@ public class UploadService extends Service {
     private static final String API = "https://web-production-9d565a68.up.railway.app";
     private static final String CHANNEL = "bujura_uploads";
     private static final int NOTIFICATION_ID = 2027;
+    private static final String TASK_PREFS = "bujura_background_upload";
+    private static final String K_TOKEN = "token";
+    private static final String K_URI = "uri";
+    private static final String K_TITLE = "title";
+    private static final String K_DESCRIPTION = "description";
+    private static final String K_CATEGORY = "category";
+    private static final String K_PREMIUM = "premium";
     private volatile boolean running = false;
+    private PowerManager.WakeLock wakeLock;
+
+    public static boolean hasPendingUpload(Context context) {
+        return context.getSharedPreferences(TASK_PREFS, Context.MODE_PRIVATE)
+            .contains(K_URI);
+    }
+
+    public static void resumePendingUpload(Context context) {
+        if (!hasPendingUpload(context)) return;
+        Intent service = new Intent(context, UploadService.class);
+        if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(service);
+        else context.startService(service);
+    }
+
+    private void saveTask(String token, String uri, String title, String description,
+                          String category, boolean premium) {
+        getSharedPreferences(TASK_PREFS, MODE_PRIVATE).edit()
+            .putString(K_TOKEN, token).putString(K_URI, uri).putString(K_TITLE, title)
+            .putString(K_DESCRIPTION, description).putString(K_CATEGORY, category)
+            .putBoolean(K_PREMIUM, premium).commit();
+    }
+
+    private void clearTask() {
+        getSharedPreferences(TASK_PREFS, MODE_PRIVATE).edit().clear().commit();
+    }
+
+    private void acquireUploadWakeLock() {
+        PowerManager manager = (PowerManager) getSystemService(POWER_SERVICE);
+        if (manager != null) {
+            wakeLock = manager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
+                "BUJURA:VideoUpload");
+            wakeLock.setReferenceCounted(false);
+            wakeLock.acquire(6L * 60L * 60L * 1000L);
+        }
+    }
+
+    private void releaseUploadWakeLock() {
+        if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        wakeLock = null;
+    }
 
     @Override
     public void onCreate() {
@@ -58,42 +108,78 @@ public class UploadService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent == null || running) {
-            stopSelf(startId);
-            return START_NOT_STICKY;
-        }
+        if (running) return START_STICKY;
 
-        String token = intent.getStringExtra(EXTRA_TOKEN);
-        String uri = intent.getStringExtra(EXTRA_URI);
-        String title = intent.getStringExtra(EXTRA_TITLE);
-        String description = intent.getStringExtra(EXTRA_DESCRIPTION);
-        String category = intent.getStringExtra(EXTRA_CATEGORY);
-        boolean premium = intent.getBooleanExtra(EXTRA_PREMIUM, false);
+        SharedPreferences saved = getSharedPreferences(TASK_PREFS, MODE_PRIVATE);
+        String token = intent != null ? intent.getStringExtra(EXTRA_TOKEN) : null;
+        String uri = intent != null ? intent.getStringExtra(EXTRA_URI) : null;
+        String title = intent != null ? intent.getStringExtra(EXTRA_TITLE) : null;
+        String description = intent != null ? intent.getStringExtra(EXTRA_DESCRIPTION) : null;
+        String category = intent != null ? intent.getStringExtra(EXTRA_CATEGORY) : null;
+        boolean premium = intent != null && intent.getBooleanExtra(EXTRA_PREMIUM, false);
+
+        // Android may recreate a sticky service with a null Intent after reclaiming
+        // the app process. Restore the upload task from durable app preferences.
+        if (intent == null || uri == null) {
+            token = saved.getString(K_TOKEN, "");
+            uri = saved.getString(K_URI, "");
+            title = saved.getString(K_TITLE, "");
+            description = saved.getString(K_DESCRIPTION, "");
+            category = saved.getString(K_CATEGORY, "");
+            premium = saved.getBoolean(K_PREMIUM, false);
+        } else {
+            saveTask(token == null ? "" : token, uri, title,
+                description == null ? "" : description,
+                category == null ? "" : category, premium);
+        }
 
         if (token == null || uri == null || title == null ||
-                token.isEmpty() || title.trim().isEmpty()) {
+                token.isEmpty() || uri.isEmpty() || title.trim().isEmpty()) {
             stopSelf(startId);
             return START_NOT_STICKY;
         }
 
+        final String taskToken = token;
+        final Uri taskUri = Uri.parse(uri);
+        final String taskTitle = title;
+        final String taskDescription = description == null ? "" : description;
+        final String taskCategory = category == null ? "" : category;
+        final boolean taskPremium = premium;
+
         running = true;
-        startForeground(NOTIFICATION_ID, notification("Preparing direct R2 upload...", 0, true));
+        startForeground(NOTIFICATION_ID, notification("Preparing background video upload...", 0, true));
+        acquireUploadWakeLock();
 
         new Thread(() -> {
             try {
-                upload(token, Uri.parse(uri), title,
-                    description == null ? "" : description,
-                    category == null ? "" : category, premium);
+                int attempt = 0;
+                while (true) {
+                    try {
+                        upload(taskToken, taskUri, taskTitle, taskDescription,
+                            taskCategory, taskPremium);
+                        clearTask();
+                        break;
+                    } catch (Exception e) {
+                        attempt++;
+                        if (attempt >= 4) throw e;
+                        updateNotification("Network/upload interrupted. Retrying (" +
+                            attempt + "/3)...", 0, true);
+                        Thread.sleep(3000L * attempt);
+                    }
+                }
             } catch (Exception e) {
-                updateNotification("Upload failed: " + safeMessage(e), 0, false);
+                // Keep the task saved so it can be resumed when BUJURA is opened again.
+                updateNotification("Upload failed — open BUJURA to retry: " +
+                    safeMessage(e), 0, false);
             } finally {
+                releaseUploadWakeLock();
                 running = false;
                 stopForeground(false);
                 stopSelf(startId);
             }
         }, "bujura-r2-upload").start();
 
-        return START_NOT_STICKY;
+        return START_STICKY;
     }
 
     private void upload(String token, Uri uri, String title,
